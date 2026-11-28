@@ -5,15 +5,12 @@ A personal CLI an agent uses to manage the user's YouTube Channels.
 ## Language
 
 **Channel**:
-A YouTube channel the user owns or manages.
-_Avoid_: account, kênh (in code and docs)
+A YouTube channel the user owns or manages; each one signed in is one agentcli Account.
+_Avoid_: account (alone), kênh (in code and docs)
 
-**Channel alias**:
-A short name the user gives a Channel, accepted wherever a Channel id is.
-_Avoid_: nickname
-
-**Default Channel**:
-The Channel a command acts on when `--channel` is left out.
+**Channel handle**:
+The unique `@name` YouTube gives a Channel, which the user may rename.
+_Avoid_: alias, username
 
 **Video**:
 A video uploaded, or being uploaded, to a Channel, whatever its privacy or schedule.
