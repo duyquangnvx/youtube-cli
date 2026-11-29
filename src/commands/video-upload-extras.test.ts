@@ -410,7 +410,7 @@ test("with YT_TOKEN set, finish lines leave --account out, as the token names th
   expect(error?.hint).not.toContain("--account");
 });
 
-test("a failed step keeps its own error's hint and details, such as QUOTA_EXCEEDED's retryAt", async () => {
+test("a failed step keeps its own error's details, such as QUOTA_EXCEEDED's retryAt, with a hint that points at finish rather than the upload", async () => {
   const fake = await uploading({
     inserts: [googleError({ httpCode: 403, reason: "quotaExceeded", message: "Quota spent." })],
   });
@@ -424,7 +424,11 @@ test("a failed step keeps its own error's hint and details, such as QUOTA_EXCEED
   expect(exitCode).toBe(1);
   const [failed] = Unfinished.parse(error?.details).failed;
   expect(failed?.code).toBe("QUOTA_EXCEEDED");
-  expect(typeof failed?.hint).toBe("string");
+  const finish = `yt playlist item add --playlist ${PLAYLIST} --video ${VIDEO_ID} --account ${ALICE.id}`;
+  expect(failed?.finish).toBe(finish);
+  expect(failed?.hint).toMatch(/^Once .*, run finish, never the upload: /);
+  expect(failed?.hint).toContain(finish);
+  expect(failed?.hint).not.toMatch(/same call/i);
   expect(failed?.details).toMatchObject({ reason: "quotaExceeded" });
   expect(z.object({ retryAt: z.string() }).safeParse(failed?.details).success).toBe(true);
 });

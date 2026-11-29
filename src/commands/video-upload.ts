@@ -2,7 +2,7 @@ import { CliError, defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { auth } from "../auth.ts";
-import { PlaylistId, PlaylistItem, playlists } from "../playlists.ts";
+import { PlaylistId, PlaylistItem, playlists, type CountedPlaylist } from "../playlists.ts";
 import { shellLine } from "../shell-line.ts";
 import { Thumbnail, thumbnails } from "../thumbnail.ts";
 import { upload, UploadedVideo } from "../upload.ts";
@@ -45,12 +45,14 @@ const Output = z.discriminatedUnion("privacy", [
 ]);
 type Output = z.infer<typeof Output>;
 
-interface UploadSteps {
+interface UploadPlan {
+  readonly file: File;
+  readonly video: VideoMetadata;
   readonly thumbnail?: { readonly path: string; readonly image: File };
-  readonly playlist?: PlaylistId;
+  readonly playlist?: CountedPlaylist;
 }
 
-type StepName = keyof UploadSteps;
+type StepName = Exclude<keyof UploadPlan, "file" | "video">;
 
 interface StepFailure {
   readonly step: StepName;
@@ -80,13 +82,24 @@ const tryStep = async (
   }
 };
 
-const reportOf = ({ step, error, finish }: StepFailure) => ({
-  step,
-  code: error.code,
-  message: error.message,
-  ...(error.hint === undefined ? {} : { hint: error.hint }),
-  ...(error.details === undefined ? {} : { details: error.details }),
-  finish,
+const RetryAt = z.object({ retryAt: z.string() });
+
+const finishHint = ({ error, finish }: StepFailure): string => {
+  const retryAt = RetryAt.safeParse(error.details).data?.retryAt;
+  const when =
+    retryAt === undefined
+      ? "the cause its code and message name is fixed"
+      : `details.retryAt (${retryAt}) has passed`;
+  return `Once ${when}, run finish, never the upload: ${finish}`;
+};
+
+const reportOf = (failure: StepFailure) => ({
+  step: failure.step,
+  code: failure.error.code,
+  message: failure.error.message,
+  hint: finishHint(failure),
+  ...(failure.error.details === undefined ? {} : { details: failure.error.details }),
+  finish: failure.finish,
 });
 
 export const videoUpload = defineCommand({
@@ -102,7 +115,7 @@ export const videoUpload = defineCommand({
     UPLOAD_UNFINISHED: {
       exit: "failure",
       description:
-        "The Video was uploaded, but setting its thumbnail or adding it to the Playlist failed; details.video is the Video and details.failed names each failed step. Finish those steps with the calls the hint names: re-running the upload uploads the Video again.",
+        "The Video was uploaded, but setting its thumbnail or adding it to the Playlist failed; details.video is the Video and details.failed names each failed step with its own code, details and a hint naming its finish call. Finish those steps with finish, never by re-running the upload, which uploads the Video again.",
     },
   },
   examples: [
@@ -131,7 +144,7 @@ export const videoUpload = defineCommand({
       },
     },
   ],
-  plan: async ({ file: path, thumbnail, playlist, ...video }, ctx) => {
+  plan: async ({ file: path, thumbnail, playlist, ...video }, ctx): Promise<UploadPlan> => {
     ctx.publishTime.check(video.publishAt);
     const file = await ctx.openFile(path);
     if (file.size === 0) throw ctx.fail("VIDEO_FILE_EMPTY", `${path} holds no bytes.`);

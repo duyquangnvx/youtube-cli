@@ -24,12 +24,12 @@ With `--thumbnail` the result also has `thumbnail`, the `{"url","width","height"
 
 `--thumbnail` and `--playlist` are steps that run once YouTube has created the Video, thumbnail first. Before the upload starts, `yt` checks that the image is a JPEG or PNG of at most 50 MB and that the Playlist is the Channel's own, so a wrong input fails before it spends one of the Channel's daily uploads; `--dry-run` shows both. A Playlist made moments ago can still fail `PLAYLIST_NOT_FOUND` here, because YouTube does not show it yet: run the same call again in a few seconds.
 
-Each costs daily quota on top of the upload's: checking the Playlist costs 1 unit, on `--dry-run` too. Setting the thumbnail costs 50, and adding the Playlist item 50.
+Each costs daily quota on top of the upload's: checking the Playlist costs 1 unit, or 2 under `YT_TOKEN` (it also reads the Channel, as in [playlists.md](playlists.md)), on `--dry-run` too. Setting the thumbnail costs 50, and adding the Playlist item 50.
 
-A step that fails after the Video exists fails the call `UPLOAD_UNFINISHED` (exit 1), and the other step still runs. `details.video` is the new Video as a successful upload prints it, and `details.failed` lists each step that failed as `{"step","code","message","hint"?,"details"?,"finish"}`:
+A step that fails after the Video exists fails the call `UPLOAD_UNFINISHED` (exit 1), and the other step still runs. `details.video` is the new Video as a successful upload prints it, and `details.failed` lists each step that failed as `{"step","code","message","hint","details"?,"finish"}`:
 
 - `step` is `thumbnail` or `playlist`.
-- `code`, `message`, `hint` and `details` are that step's own error, such as `details.retryAt` for `QUOTA_EXCEEDED`.
+- `code`, `message` and `details` are that step's own error, such as `details.retryAt` for `QUOTA_EXCEEDED`. `hint` replaces the step error's own hint, which would say to re-run "the same call": it says when to run `finish`, never the upload.
 - `finish` is the call that does that step alone, also named in the hint. It names every value by its flag (`--id`, `--video`), so an id that starts with `-` stays a value. It names `--account` only when the upload did.
 
 Do not run the upload again, as it would upload a second copy: fix what `code` says, wait until `details.retryAt` when it is set, then run `finish`.
