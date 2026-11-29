@@ -1,6 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 import { cli } from "../cli.ts";
+import { argvOf, runLineOf } from "../testing/command-line.ts";
 import {
   COMMENTS,
   commentAnswer,
@@ -8,9 +9,15 @@ import {
   SET_MODERATION_STATUS,
   type CommentFixture,
 } from "../testing/comments.ts";
-import { googleError, type GoogleAnswer } from "../testing/google.ts";
+import {
+  CHANNELS,
+  channelList,
+  googleError,
+  startGoogle,
+  type GoogleAnswer,
+} from "../testing/google.ts";
 import { bodyOf, queryOf, routeOf } from "../testing/requests.ts";
-import { ALICE, signedIn } from "../testing/signed-in.ts";
+import { ALICE, BOB, signedIn } from "../testing/signed-in.ts";
 
 const VIEWER = "UCviewer00000000000000000";
 
@@ -219,6 +226,39 @@ test("comment delete of a viewer's Comment fails COMMENT_NOT_OWN pointing to mod
   expect(error?.message).toContain("only the Channel's own Comments can be deleted");
   expect(error?.hint).toContain("yt comment moderate Ugx1 --reject");
   expect(writes(fake.requests)).toEqual([]);
+});
+
+test("with two Channels signed in, COMMENT_NOT_OWN's moderate line names the delete's --account, and runs as a dry run", async () => {
+  const fake = await signedIn(cli, [ALICE, BOB], {
+    routes: { [`GET ${COMMENTS}`]: [lookup(VIEWERS), lookup(VIEWERS)] },
+  });
+
+  const { error } = await cli.run(
+    ["comment", "delete", "Ugx1", "--confirm", "Ugx1", "--account", BOB.handle],
+    fake.options(),
+  );
+
+  const line = runLineOf(error?.hint);
+  expect(line).toBe(`yt comment moderate Ugx1 --reject --account ${BOB.id}`);
+  const moderate = await cli.run([...argvOf(line), "--dry-run"], fake.options());
+  expect(moderate.error).toBeUndefined();
+  expect(moderate.exitCode).toBe(0);
+});
+
+test("with YT_TOKEN set, COMMENT_NOT_OWN's moderate line leaves --account out", async () => {
+  const fake = await startGoogle({
+    [`GET ${CHANNELS}`]: [channelList(ALICE)],
+    [`GET ${COMMENTS}`]: [lookup(VIEWERS)],
+  });
+  onTestFinished(fake.dispose);
+
+  const { error } = await cli.run(
+    ["comment", "delete", "Ugx1", "--confirm", "Ugx1"],
+    fake.options({ YT_TOKEN: "ya29.env" }),
+  );
+
+  expect(error?.code).toBe("COMMENT_NOT_OWN");
+  expect(runLineOf(error?.hint)).toBe("yt comment moderate Ugx1 --reject");
 });
 
 test("comment delete --dry-run shows the Comment it would delete and sends no write", async () => {

@@ -12,7 +12,7 @@ const ItemIdFlag = PlaylistItemId.describe(
   "The Playlist item id from yt playlist get, not the Video id",
 );
 
-const add = defineCommand({
+export const itemAdd = defineCommand({
   description:
     "Add a Video to a Playlist, at the end or at --position, and return the new Playlist item. A Video already in the Playlist is added again.",
   input: z.object({
@@ -73,4 +73,4 @@ const remove = defineCommand({
   },
 });
 
-export const playlistItemCommands = { add, move, remove };
+export const playlistItemCommands = { add: itemAdd, move, remove };

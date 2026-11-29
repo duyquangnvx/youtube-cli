@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
+import { auth } from "../auth.ts";
 import { Thumbnail, thumbnails } from "../thumbnails.ts";
 import { list } from "./video.ts";
 import {
@@ -174,7 +175,7 @@ const update = defineCommand({
   positionals: ["id"],
   effect: "write",
   target: "id",
-  uses: { videos, publishTime },
+  uses: { videos, publishTime, auth },
   errors: {
     VIDEO_NOT_SCHEDULED: {
       exit: "usage",
@@ -205,7 +206,10 @@ const update = defineCommand({
     ctx,
   ) => {
     ctx.publishTime.check(publishAt);
-    const before = await ctx.videos.get(id, { command: list, input: {} });
+    const before = await ctx.videos.get(
+      id,
+      ctx.commandLine(list, { account: ctx.auth.account?.key }),
+    );
     const outcome = newScheduleOf(before, { privacy, publishAt, unschedule });
     if (!outcome.ok && outcome.reason === "published") {
       throw ctx.fail(
@@ -240,11 +244,11 @@ const update = defineCommand({
   },
   apply: ({ id, changes }, ctx) =>
     Object.keys(changes).length === 0
-      ? ctx.videos.get(id, { command: list, input: {} })
+      ? ctx.videos.get(id, ctx.commandLine(list, { account: ctx.auth.account?.key }))
       : ctx.videos.replace(id, editsOf(changes)),
 });
 
-const thumbnailSet = defineCommand({
+export const thumbnailSet = defineCommand({
   description:
     "Replace a Video's thumbnail, a Short's included, with a JPEG or PNG image of at most 50 MB.",
   input: z.object({
@@ -272,9 +276,11 @@ const remove = defineCommand({
   positionals: ["id"],
   effect: "destructive",
   target: "id",
-  uses: { videos },
+  uses: { videos, auth },
   examples: [{ input: { id: "9t4duGG15pE" } }],
-  plan: async ({ id }, ctx) => ({ delete: await ctx.videos.get(id, { command: list, input: {} }) }),
+  plan: async ({ id }, ctx) => ({
+    delete: await ctx.videos.get(id, ctx.commandLine(list, { account: ctx.auth.account?.key })),
+  }),
   apply: async ({ delete: video }, ctx) => {
     await ctx.videos.remove(video.id);
     return video;

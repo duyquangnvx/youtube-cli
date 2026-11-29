@@ -6,6 +6,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { z } from "zod";
 
 import { cli } from "../cli.ts";
+import { argvOf } from "../testing/command-line.ts";
 import {
   CHANNELS,
   channelList,
@@ -170,7 +171,7 @@ test("a thumbnail YouTube refuses after the Video exists fails UPLOAD_UNFINISHED
       {
         step: "thumbnail",
         code: "YOUTUBE_FORBIDDEN",
-        finish: `yt video thumbnail set --id ${VIDEO_ID} --image '${image.replace("1's", String.raw`1'\''s`)}' --account ${ALICE.id}`,
+        finish: `yt video thumbnail set ${VIDEO_ID} '${image.replace("1's", String.raw`1'\''s`)}' --account ${ALICE.id}`,
       },
     ],
   });
@@ -190,7 +191,7 @@ test("a Playlist item insert YouTube refuses after the Video exists fails UPLOAD
     fake.options(),
   );
 
-  const finish = `yt playlist item add --playlist ${PLAYLIST} --video ${VIDEO_ID} --account ${ALICE.id}`;
+  const finish = `yt playlist item add ${PLAYLIST} ${VIDEO_ID} --account ${ALICE.id}`;
   expect(exitCode).toBe(1);
   expect(error?.code).toBe("UPLOAD_UNFINISHED");
   expect(error?.message).toContain(full);
@@ -345,12 +346,7 @@ const finishesOf = (details: unknown): readonly string[] =>
 
 const DASHED_ID = "-abcdefghij";
 
-const argvOf = (line: string): readonly string[] =>
-  (line.match(/'[^']*'|\S+/g) ?? [])
-    .slice(1)
-    .map((word) => (word.startsWith("'") ? word.slice(1, -1) : word));
-
-test("finish lines name every value by its flag, so a Video id that starts with - parses back as the same call", async () => {
+test("finish lines write a Video id that starts with - as its flag, so it parses back as the same call", async () => {
   const fake = await uploading({
     videoId: DASHED_ID,
     thumbnails: [forbidden("forbidden", UNVERIFIED)],
@@ -374,7 +370,7 @@ test("finish lines name every value by its flag, so a Video id that starts with 
     `yt video thumbnail set --id ${DASHED_ID} --image '${image}' --account ${ALICE.id}`,
   );
   expect(playlistLine).toBe(
-    `yt playlist item add --playlist ${PLAYLIST} --video ${DASHED_ID} --account ${ALICE.id}`,
+    `yt playlist item add ${PLAYLIST} --video ${DASHED_ID} --account ${ALICE.id}`,
   );
   const thumbnailRun = await cli.run([...argvOf(thumbnailLine), "--dry-run"], fake.options());
   expect(thumbnailRun.exitCode).toBe(0);
@@ -404,9 +400,7 @@ test("with YT_TOKEN set, finish lines leave --account out, as the token names th
   );
 
   expect(exitCode).toBe(1);
-  expect(finishesOf(error?.details)).toEqual([
-    `yt video thumbnail set --id ${VIDEO_ID} --image '${image}'`,
-  ]);
+  expect(finishesOf(error?.details)).toEqual([`yt video thumbnail set ${VIDEO_ID} '${image}'`]);
   expect(error?.hint).not.toContain("--account");
 });
 
@@ -424,7 +418,7 @@ test("a failed step keeps its own error's details, such as QUOTA_EXCEEDED's retr
   expect(exitCode).toBe(1);
   const [failed] = Unfinished.parse(error?.details).failed;
   expect(failed?.code).toBe("QUOTA_EXCEEDED");
-  const finish = `yt playlist item add --playlist ${PLAYLIST} --video ${VIDEO_ID} --account ${ALICE.id}`;
+  const finish = `yt playlist item add ${PLAYLIST} ${VIDEO_ID} --account ${ALICE.id}`;
   expect(failed?.finish).toBe(finish);
   expect(failed?.hint).toMatch(/^Once .*, run finish, never the upload: /);
   expect(failed?.hint).toContain(finish);
