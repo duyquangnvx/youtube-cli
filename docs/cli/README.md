@@ -43,3 +43,4 @@
 - [insights.md](insights.md): read a Channel's, a Video's and the top Videos' Insights over a period, by day, with revenue once the Channel is monetised.
 - [upload.md](upload.md): upload a video file as a Video, private by default, or schedule it with `--publish-at`.
 - [editing-videos.md](editing-videos.md): change a Video's metadata, privacy and schedule, replace its thumbnail, and delete it.
+- [comments.md](comments.md): list a Channel's or a Video's Comments, Held Comments and those not yet answered, and read a Comment's replies.

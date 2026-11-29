@@ -2,6 +2,12 @@ import { defineResource, type CliError, type ErrorCodes } from "@duyquangnvx/age
 import { z } from "zod";
 
 import { auth } from "./auth.ts";
+import {
+  cursorCodec,
+  INVALID_CURSOR_HINT,
+  INVALID_CURSOR_MESSAGE,
+  invalidCursorError,
+} from "./cursor.ts";
 import { ANALYTICS_API, DATA_API, jsonOf, refusalOf, UPLOAD_API, type Refusal } from "./google.ts";
 import { quotaResetAfter } from "./quota-reset.ts";
 
@@ -53,13 +59,14 @@ export const youtubeErrors = {
     description:
       "YouTube refused the call for a reason yt does not map; details holds its HTTP code and Google's reason.",
   },
+  ...invalidCursorError,
   YOUTUBE_INVALID: {
     exit: "failure",
     description: "YouTube answered with a body yt cannot read.",
   },
 } satisfies ErrorCodes;
 
-type RefusalCode = Exclude<keyof typeof youtubeErrors, "YOUTUBE_INVALID">;
+type RefusalCode = Exclude<keyof typeof youtubeErrors, "YOUTUBE_INVALID" | "INVALID_CURSOR">;
 
 const HINT_OF_CODE: Partial<Record<RefusalCode, string>> = {
   YOUTUBE_SCOPE_MISSING:
@@ -146,7 +153,22 @@ export interface YoutubePage<T> {
 
 interface PageWalk {
   readonly pageSize: number;
+  readonly scope: string;
 }
+
+export interface WalkedPage<T> {
+  readonly items: T[];
+  readonly resumeAfter: (consumed: number) => string | undefined;
+}
+
+const Position = z.object({
+  scope: z.string(),
+  pageToken: z.string().nullable(),
+  skip: z.number().int().nonnegative(),
+});
+type Position = z.infer<typeof Position>;
+
+const positions = cursorCodec(Position);
 
 type Json = z.infer<ReturnType<typeof z.json>>;
 export type JsonObject = { readonly [field: string]: Json };
@@ -220,6 +242,19 @@ const NONE: Body = { kind: "none" };
 const jsonBody = (json: JsonObject | undefined): Body =>
   json === undefined ? NONE : { kind: "json", json };
 
+type PageWalker = <T>(
+  request: YoutubeRequest,
+  item: z.ZodType<T>,
+  cursor: string | undefined,
+  walk: PageWalk,
+) => AsyncGenerator<WalkedPage<T>, void, undefined>;
+
+/**
+ * `pages` yields a YouTube list one GET of `walk.pageSize` items at a time from `cursor`, and each page's
+ * `resumeAfter(n)` is the cursor after its first `n` items, undefined once none remain. A cursor holds Google's page
+ * token, the items of that page already handed out and `walk.scope`, so it is valid only for the same scope; any other
+ * fails INVALID_CURSOR.
+ */
 export interface Youtube {
   readonly get: <T>(request: YoutubeRequest, schema: z.ZodType<T>) => Promise<T>;
   readonly list: <T>(
@@ -228,6 +263,7 @@ export interface Youtube {
     page: PageRequest,
     walk: PageWalk,
   ) => Promise<YoutubePage<T>>;
+  readonly pages: PageWalker;
   readonly post: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly put: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly delete: (request: YoutubeRequest) => Promise<void>;
@@ -319,39 +355,75 @@ export const youtube = defineResource({
     const get = <T>(request: YoutubeRequest, schema: z.ZodType<T>): Promise<T> =>
       parsed(DATA_API, "GET", request, undefined, schema);
 
-    const list = async <T>(
+    async function* pages<T>(
       request: YoutubeRequest,
       item: z.ZodType<T>,
-      { limit, cursor }: PageRequest,
-      { pageSize }: PageWalk,
-    ): Promise<YoutubePage<T>> => {
+      cursor: string | undefined,
+      walk: PageWalk,
+    ): AsyncGenerator<WalkedPage<T>, void, undefined> {
+      const { pageSize, scope } = walk;
+      if (!Number.isInteger(pageSize) || pageSize < 1)
+        throw new RangeError(
+          `youtube.pages: a page size is an integer of at least 1, not ${pageSize}.`,
+        );
+      const start =
+        cursor === undefined ? { scope, pageToken: null, skip: 0 } : positions.decode(cursor);
+      if (start === undefined || start.scope !== scope)
+        throw ctx.fail("INVALID_CURSOR", INVALID_CURSOR_MESSAGE, { hint: INVALID_CURSOR_HINT });
       const pageSchema = z.object({
         items: z.array(item).default([]),
         nextPageToken: z.string().optional(),
       });
-      const items: T[] = [];
-      let pageToken = cursor;
-      do {
-        const page = await get(
+      let position: Position | undefined = start;
+      while (position !== undefined) {
+        const { pageToken, skip }: Position = position;
+        const page: z.infer<typeof pageSchema> = await get(
           {
             path: request.path,
             query: {
               ...request.query,
-              maxResults: String(Math.min(limit - items.length, pageSize)),
-              ...(pageToken === undefined ? {} : { pageToken }),
+              maxResults: String(pageSize),
+              ...(pageToken === null ? {} : { pageToken }),
             },
           },
           pageSchema,
         );
-        items.push(...page.items);
-        pageToken = page.nextPageToken;
-      } while (pageToken !== undefined && items.length < limit);
-      return { items, cursor: pageToken };
+        const items = page.items.slice(skip);
+        const next: Position | undefined =
+          page.nextPageToken === undefined
+            ? undefined
+            : { scope, pageToken: page.nextPageToken, skip: 0 };
+        yield {
+          items,
+          resumeAfter: (consumed) => {
+            if (consumed < items.length)
+              return positions.encode({ scope, pageToken, skip: skip + consumed });
+            return next === undefined ? undefined : positions.encode(next);
+          },
+        };
+        position = next;
+      }
+    }
+
+    const list = async <T>(
+      request: YoutubeRequest,
+      item: z.ZodType<T>,
+      { limit, cursor }: PageRequest,
+      walk: PageWalk,
+    ): Promise<YoutubePage<T>> => {
+      const items: T[] = [];
+      for await (const page of pages(request, item, cursor, walk)) {
+        const taken = page.items.slice(0, limit - items.length);
+        items.push(...taken);
+        if (items.length >= limit) return { items, cursor: page.resumeAfter(taken.length) };
+      }
+      return { items, cursor: undefined };
     };
 
     return {
       get,
       list,
+      pages,
       post: (request, body, schema) => parsed(DATA_API, "POST", request, body, schema),
       put: (request, body, schema) => parsed(DATA_API, "PUT", request, body, schema),
       delete: async (request) => {

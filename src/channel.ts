@@ -1,6 +1,7 @@
 import { defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
+import { auth } from "./auth.ts";
 import { CHANNEL_PICKER_HINT } from "./google.ts";
 import { Count, CountString } from "./numbers.ts";
 import { youtube } from "./youtube.ts";
@@ -19,6 +20,9 @@ const YoutubeUploads = z.object({
   contentDetails: z.object({ relatedPlaylists: z.object({ uploads: z.string() }) }),
 });
 
+const ChannelId = z.string().min(1).brand<"ChannelId">();
+type ChannelId = z.infer<typeof ChannelId>;
+
 export const Channel = z.object({
   id: z.string().describe("The Channel id, UC…"),
   handle: z.string().describe("The Channel handle, with its @"),
@@ -34,11 +38,12 @@ type Channel = z.infer<typeof Channel>;
 
 export interface Channels {
   readonly mine: () => Promise<Channel>;
+  readonly myId: () => Promise<ChannelId>;
   readonly uploadsPlaylistOfMine: () => Promise<string>;
 }
 
 export const channels = defineResource({
-  uses: { youtube },
+  uses: { youtube, auth },
   errors: {
     CHANNEL_NOT_FOUND: {
       exit: "notFound",
@@ -65,18 +70,20 @@ export const channels = defineResource({
       }
       return channel;
     };
+    const myChannel = async (): Promise<Channel> => {
+      const { id, snippet, statistics } = await mine("snippet,statistics", YoutubeChannel);
+      return {
+        id,
+        handle: snippet.customUrl,
+        title: snippet.title,
+        subscriberCount: statistics.subscriberCount ?? null,
+        videoCount: statistics.videoCount,
+        viewCount: statistics.viewCount,
+      };
+    };
     return {
-      mine: async () => {
-        const { id, snippet, statistics } = await mine("snippet,statistics", YoutubeChannel);
-        return {
-          id,
-          handle: snippet.customUrl,
-          title: snippet.title,
-          subscriberCount: statistics.subscriberCount ?? null,
-          videoCount: statistics.videoCount,
-          viewCount: statistics.viewCount,
-        };
-      },
+      mine: myChannel,
+      myId: async () => ChannelId.parse(ctx.auth.account?.key ?? (await myChannel()).id),
       uploadsPlaylistOfMine: async () =>
         (await mine("contentDetails", YoutubeUploads)).contentDetails.relatedPlaylists.uploads,
     };

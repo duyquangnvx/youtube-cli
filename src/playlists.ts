@@ -1,7 +1,6 @@
 import { CliError, defineResource, type ErrorCodes } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { auth } from "./auth.ts";
 import { channels } from "./channel.ts";
 import { Count } from "./numbers.ts";
 import { VideoId } from "./video.ts";
@@ -148,12 +147,9 @@ export interface Playlists {
 }
 
 export const playlists = defineResource({
-  uses: { youtube, auth, channels },
+  uses: { youtube, channels },
   errors: playlistErrors,
   create: (ctx): Playlists => {
-    const myChannelId = async (): Promise<string> =>
-      ctx.auth.account?.key ?? (await ctx.channels.mine()).id;
-
     const notFound = (id: PlaylistId, cause?: CliError): CliError =>
       ctx.fail(
         "PLAYLIST_NOT_FOUND",
@@ -209,7 +205,7 @@ export const playlists = defineResource({
     const owned = async (id: PlaylistId): Promise<CountedPlaylistResource> => {
       const [{ items }, channelId] = await Promise.all([
         ctx.youtube.get({ path: PLAYLISTS, query: { part: READ_PARTS, id } }, Lookup),
-        myChannelId(),
+        ctx.channels.myId(),
       ]);
       const playlist = items.find((item) => item.snippet.channelId === channelId);
       if (playlist === undefined) throw notFound(id);
@@ -233,7 +229,7 @@ export const playlists = defineResource({
           { path: PLAYLISTS, query: { part: READ_PARTS, mine: "true" } },
           CountedPlaylistResource,
           page,
-          { pageSize: PAGE_SIZE },
+          { pageSize: PAGE_SIZE, scope: `mine:${await ctx.channels.myId()}` },
         );
         return { items: items.map(countedPlaylistOf), cursor };
       },
@@ -246,7 +242,7 @@ export const playlists = defineResource({
             { path: PLAYLIST_ITEMS, query: { part: ITEM_PARTS, playlistId: id } },
             PlaylistItemResource,
             page,
-            { pageSize: PAGE_SIZE },
+            { pageSize: PAGE_SIZE, scope: `items:${id}` },
           ),
         );
         return { items: items.map(playlistItemOf), cursor };

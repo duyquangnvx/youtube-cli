@@ -27,6 +27,8 @@ const needsNetworkOrSignIn = [
   "video update",
   "video thumbnail set",
   "video delete",
+  "comment list",
+  "comment replies",
 ];
 const oauthClient = { YT_CLIENT_ID: "conformance-client", YT_CLIENT_SECRET: "conformance-secret" };
 
