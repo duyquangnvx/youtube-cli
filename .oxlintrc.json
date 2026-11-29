@@ -59,8 +59,11 @@
             "message": "Commands cannot import the youtube transport or Google's shapes (ADR 0003, docs/adr/0003-google-shapes-live-in-resource-modules.md). Add the operation to the resource's module, such as src/videos.ts, and call it from the command."
           },
           {
-            "from": { "file": { "categories": ["test"] } },
-            "allow": { "to": { "file": { "categories": ["transport"] } } }
+            "disallow": {
+              "to": { "file": { "categories": ["transport"] } },
+              "dependency": { "nodeKind": "export" }
+            },
+            "message": "No module re-exports the youtube transport or Google's shapes: a re-export lets a command reach them past ADR 0003 (docs/adr/0003-google-shapes-live-in-resource-modules.md). Export the resource's own operation or type instead."
           }
         ]
       }
