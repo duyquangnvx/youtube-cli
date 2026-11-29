@@ -25,7 +25,10 @@ export type Thumbnail = z.infer<typeof Thumbnail>;
 
 const YoutubeThumbnail = z.object({ url: z.string(), width: Count, height: Count });
 
-const ThumbnailSizes = z.record(z.string(), YoutubeThumbnail);
+const ThumbnailSizes = z
+  .record(z.string(), YoutubeThumbnail)
+  .transform((sizes) => Object.values(sizes))
+  .pipe(z.tuple([YoutubeThumbnail], YoutubeThumbnail));
 
 const ThumbnailSetAnswer = z.object({ items: z.tuple([ThumbnailSizes], ThumbnailSizes) });
 
@@ -72,7 +75,7 @@ export const thumbnails = defineResource({
         const image = await check(file);
         const answer = await ctx.youtube.upload({
           method: "POST",
-          to: { kind: "start", request: { path: "/thumbnails/set", query: { videoId } } },
+          to: { kind: "uploadHost", request: { path: "/thumbnails/set", query: { videoId } } },
           headers: { "content-type": image.type },
           content: image,
           idempotent: true,
@@ -80,13 +83,8 @@ export const thumbnails = defineResource({
         const {
           items: [sizes],
         } = await answer.read(ThumbnailSetAnswer);
-        const [largest] = Object.values(sizes).toSorted((a, b) => b.width - a.width);
-        if (largest === undefined) {
-          throw ctx.fail(
-            "YOUTUBE_INVALID",
-            "POST /upload/thumbnails/set answered 200 with no thumbnail size.",
-          );
-        }
+        const [first, ...rest] = sizes;
+        const largest = rest.reduce((best, size) => (size.width > best.width ? size : best), first);
         return { id: videoId, ...largest };
       },
     };

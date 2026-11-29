@@ -154,7 +154,7 @@ export type JsonObject = { readonly [field: string]: Json };
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 type UploadTarget =
-  | { readonly kind: "start"; readonly request: YoutubeRequest }
+  | { readonly kind: "uploadHost"; readonly request: YoutubeRequest }
   | { readonly kind: "session"; readonly url: string };
 
 type Endpoint =
@@ -193,7 +193,7 @@ const targetOf = (method: Method, endpoint: Endpoint): { url: URL; call: string 
         url: urlOf(endpoint.api, endpoint.request),
         call: `${method} ${endpoint.request.path}`,
       };
-    case "start":
+    case "uploadHost":
       return {
         url: urlOf(UPLOAD_API, endpoint.request),
         call: `${method} /upload${endpoint.request.path}`,

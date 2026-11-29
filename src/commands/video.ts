@@ -60,17 +60,7 @@ const get = defineCommand({
   positionals: ["id"],
   uses: { videos },
   examples: [{ input: { id: "9t4duGG15pE" } }],
-  run: async ({ id }, ctx) => {
-    const video = await ctx.videos.find(id);
-    if (video === undefined) {
-      throw ctx.fail("YOUTUBE_NOT_FOUND", `YouTube has no Video with id ${id}.`, {
-        details: { id },
-        hint: "Check the id: the Video was deleted, or it is not this Channel's to see.",
-        run: { command: list, input: {} },
-      });
-    }
-    return video;
-  },
+  run: ({ id }, ctx) => ctx.videos.get(id),
   render: (video) =>
     [
       `${video.title} (${video.id})`,

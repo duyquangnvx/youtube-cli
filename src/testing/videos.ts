@@ -56,41 +56,43 @@ export const playlistItemsPage = (
   },
 });
 
+export const videoResource = (video: VideoFixture) => ({
+  kind: "youtube#video",
+  id: video.id,
+  snippet: {
+    publishedAt: video.publishedAt ?? "2026-11-01T08:00:00Z",
+    channelId: ALICE.id,
+    title: video.title ?? `Video ${video.id}`,
+    description: video.description ?? "",
+    ...(video.tags === undefined ? {} : { tags: video.tags }),
+    categoryId: video.categoryId ?? "22",
+    ...(video.defaultLanguage === undefined ? {} : { defaultLanguage: video.defaultLanguage }),
+    ...(video.defaultAudioLanguage === undefined
+      ? {}
+      : { defaultAudioLanguage: video.defaultAudioLanguage }),
+  },
+  contentDetails: { duration: video.duration ?? "PT4M13S", definition: "hd" },
+  status: {
+    uploadStatus: video.uploadStatus ?? "processed",
+    privacyStatus: video.privacy ?? "public",
+    ...(video.publishAt === undefined ? {} : { publishAt: video.publishAt }),
+    license: "youtube",
+    embeddable: true,
+    ...(video.madeForKids === "unset" ? {} : { madeForKids: video.madeForKids ?? false }),
+  },
+  statistics: {
+    viewCount: String(video.viewCount ?? 0),
+    ...(video.likeCount === undefined ? {} : { likeCount: String(video.likeCount) }),
+    favoriteCount: "0",
+    ...(video.commentCount === undefined ? {} : { commentCount: String(video.commentCount) }),
+  },
+  processingDetails: { processingStatus: video.processingStatus ?? "succeeded" },
+});
+
 export const videoList = (...videos: readonly VideoFixture[]): GoogleAnswer => ({
   body: {
     kind: "youtube#videoListResponse",
     pageInfo: { totalResults: videos.length, resultsPerPage: videos.length },
-    items: videos.map((video) => ({
-      kind: "youtube#video",
-      id: video.id,
-      snippet: {
-        publishedAt: video.publishedAt ?? "2026-11-01T08:00:00Z",
-        channelId: ALICE.id,
-        title: video.title ?? `Video ${video.id}`,
-        description: video.description ?? "",
-        ...(video.tags === undefined ? {} : { tags: video.tags }),
-        categoryId: video.categoryId ?? "22",
-        ...(video.defaultLanguage === undefined ? {} : { defaultLanguage: video.defaultLanguage }),
-        ...(video.defaultAudioLanguage === undefined
-          ? {}
-          : { defaultAudioLanguage: video.defaultAudioLanguage }),
-      },
-      contentDetails: { duration: video.duration ?? "PT4M13S", definition: "hd" },
-      status: {
-        uploadStatus: video.uploadStatus ?? "processed",
-        privacyStatus: video.privacy ?? "public",
-        ...(video.publishAt === undefined ? {} : { publishAt: video.publishAt }),
-        license: "youtube",
-        embeddable: true,
-        ...(video.madeForKids === "unset" ? {} : { madeForKids: video.madeForKids ?? false }),
-      },
-      statistics: {
-        viewCount: String(video.viewCount ?? 0),
-        ...(video.likeCount === undefined ? {} : { likeCount: String(video.likeCount) }),
-        favoriteCount: "0",
-        ...(video.commentCount === undefined ? {} : { commentCount: String(video.commentCount) }),
-      },
-      processingDetails: { processingStatus: video.processingStatus ?? "succeeded" },
-    })),
+    items: videos.map(videoResource),
   },
 });

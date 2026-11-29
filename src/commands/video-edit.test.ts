@@ -6,6 +6,7 @@ import { expect, onTestFinished, test } from "vitest";
 
 import { cli } from "../cli.ts";
 import { googleError, type GoogleAnswer, type GoogleRequest } from "../testing/google.ts";
+import { bodyOf, queryOf, routeOf } from "../testing/requests.ts";
 import { ALICE, signedIn } from "../testing/signed-in.ts";
 import { deleted, thumbnailSet, THUMBNAILS_SET, updatedVideo } from "../testing/video-edit.ts";
 import { videoList, VIDEOS, type VideoFixture } from "../testing/videos.ts";
@@ -37,9 +38,6 @@ const editing = ({ reads = [], put = [] }: Editing) =>
 const writesOf = (requests: readonly GoogleRequest[]): readonly GoogleRequest[] =>
   requests.filter((request) => request.method !== "GET" && !request.url.host.startsWith("oauth2"));
 
-const bodyOf = (request: GoogleRequest | undefined): unknown =>
-  request?.body === undefined ? undefined : JSON.parse(request.body);
-
 test("video update --title sends the snippet and status whole, keeping the description, tags and schedule", async () => {
   const fake = await editing({
     reads: [videoList(SCHEDULED), videoList(SCHEDULED)],
@@ -60,8 +58,8 @@ test("video update --title sends the snippet and status whole, keeping the descr
     scheduledAt: "2026-12-24T18:00:00Z",
   });
   const [put] = writesOf(fake.requests);
-  expect(put?.method).toBe("PUT");
-  expect(Object.fromEntries(put?.url.searchParams ?? [])).toEqual({ part: "snippet,status" });
+  expect(routeOf(put)).toBe(`PUT ${VIDEOS}`);
+  expect(queryOf(put?.url)).toEqual({ part: "snippet,status" });
   expect(bodyOf(put)).toMatchObject({
     id: SCHEDULED.id,
     snippet: {
@@ -86,7 +84,7 @@ const PUBLIC: VideoFixture = {
 
 const PRIVATE: VideoFixture = { id: "vidPrivate1", privacy: "private" };
 
-test("video update --dry-run lists each changed field's old and new value and writes nothing", async () => {
+test("video update --dry-run lists each changed field's old and new value, leaves out fields passed with their current value, and writes nothing", async () => {
   const fake = await editing({ reads: [videoList(SCHEDULED)] });
 
   const { exitCode, data, stderr } = await cli.run(
@@ -100,6 +98,8 @@ test("video update --dry-run lists each changed field's old and new value and wr
       "audiobook,vi",
       "--publish-at",
       "2026-12-31T12:00:00Z",
+      "--description",
+      "The second chapter.",
       "--no-made-for-kids",
       "--dry-run",
       ...ACCOUNT,
@@ -113,7 +113,6 @@ test("video update --dry-run lists each changed field's old and new value and wr
     changes: {
       title: { from: "Chapter 2", to: "Chapter 2, read aloud" },
       tags: { from: ["audiobook", "chapter"], to: ["audiobook", "vi"] },
-      madeForKids: { from: false, to: false },
       schedule: {
         from: { privacy: "scheduled", scheduledAt: "2026-12-24T18:00:00Z" },
         to: { privacy: "scheduled", scheduledAt: "2026-12-31T12:00:00Z" },
@@ -304,7 +303,7 @@ test("video update --made-for-kids sends YouTube's self-declared made-for-kids f
   });
 });
 
-test("video update --description, --category and --language change those fields of the snippet", async () => {
+test("video update --description, --category and --language change those fields, --language setting the audio language too, as upload does", async () => {
   const fake = await editing({
     reads: [videoList(PUBLIC), videoList(PUBLIC)],
     put: [updatedVideo({ ...PUBLIC, description: "", categoryId: "27", defaultLanguage: "en" })],
@@ -328,9 +327,83 @@ test("video update --description, --category and --language change those fields 
 
   expect(exitCode).toBe(0);
   expect(bodyOf(writesOf(fake.requests)[0])).toMatchObject({
-    snippet: { title: "Chapter 1", description: "", categoryId: "27", defaultLanguage: "en" },
+    snippet: {
+      title: "Chapter 1",
+      description: "",
+      categoryId: "27",
+      defaultLanguage: "en",
+      defaultAudioLanguage: "en",
+    },
     status: { privacyStatus: "public" },
   });
+});
+
+test("video update without --language re-sends the audio language as YouTube had it", async () => {
+  const spoken = { ...PUBLIC, defaultLanguage: "vi", defaultAudioLanguage: "vi" };
+  const fake = await editing({
+    reads: [videoList(spoken), videoList(spoken)],
+    put: [updatedVideo({ ...spoken, title: "Chương 1" })],
+  });
+
+  const { exitCode, data } = await cli.run(
+    ["video", "update", PUBLIC.id, "--title", "Chương 1", ...ACCOUNT],
+    fake.options(),
+  );
+
+  expect(exitCode).toBe(0);
+  expect(data).toMatchObject({ language: "vi", audioLanguage: "vi" });
+  expect(bodyOf(writesOf(fake.requests)[0])).toMatchObject({
+    snippet: { title: "Chương 1", defaultLanguage: "vi", defaultAudioLanguage: "vi" },
+  });
+});
+
+test("a schedule YouTube's answer leaves out fails YOUTUBE_SCHEDULE_INVALID, as the Video was published once or YouTube ignored it", async () => {
+  const fake = await editing({
+    reads: [videoList(PRIVATE), videoList(PRIVATE)],
+    put: [updatedVideo(PRIVATE)],
+  });
+
+  const { exitCode, error } = await cli.run(
+    ["video", "update", PRIVATE.id, "--publish-at", "2026-12-31T12:00:00Z", ...ACCOUNT],
+    fake.options(),
+  );
+
+  expect(exitCode).toBe(2);
+  expect(error?.code).toBe("YOUTUBE_SCHEDULE_INVALID");
+  expect(error?.message).toContain("no publish time");
+  expect(error?.details).toEqual({ id: PRIVATE.id, publishAt: "2026-12-31T12:00:00Z" });
+  expect(writesOf(fake.requests)).toHaveLength(1);
+});
+
+test("video update that changes no field writes nothing and returns the Video as it is", async () => {
+  const fake = await editing({
+    reads: [videoList(SCHEDULED), videoList(SCHEDULED), videoList(SCHEDULED)],
+  });
+
+  const dryRun = await cli.run(
+    [
+      "video",
+      "update",
+      SCHEDULED.id,
+      "--title",
+      "Chapter 2",
+      "--publish-at",
+      "2026-12-25T01:00:00+07:00",
+      "--dry-run",
+      ...ACCOUNT,
+    ],
+    fake.options(),
+  );
+  const run = await cli.run(
+    ["video", "update", SCHEDULED.id, "--title", "Chapter 2", ...ACCOUNT],
+    fake.options(),
+  );
+
+  expect(dryRun.data).toEqual({ id: SCHEDULED.id, changes: {} });
+  expect(dryRun.stderr).toContain("nothing to write");
+  expect(run.exitCode).toBe(0);
+  expect(run.data).toMatchObject({ id: SCHEDULED.id, title: "Chapter 2", privacy: "scheduled" });
+  expect(writesOf(fake.requests)).toEqual([]);
 });
 
 test("video update on an id YouTube does not know fails YOUTUBE_NOT_FOUND without writing", async () => {
@@ -387,9 +460,8 @@ test.each([
       height: 360,
     });
     const [post] = writesOf(fake.requests);
-    expect(post?.method).toBe("POST");
-    expect(`${post?.url.origin}${post?.url.pathname}`).toBe(THUMBNAILS_SET);
-    expect(Object.fromEntries(post?.url.searchParams ?? [])).toEqual({ videoId: PUBLIC.id });
+    expect(routeOf(post)).toBe(`POST ${THUMBNAILS_SET}`);
+    expect(queryOf(post?.url)).toEqual({ videoId: PUBLIC.id });
     expect(post?.headers.get("content-type")).toBe(type);
     expect(post?.bytes).toEqual(bytes);
   },

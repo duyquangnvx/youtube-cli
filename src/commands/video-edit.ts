@@ -1,69 +1,100 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { Thumbnail, thumbnails } from "../thumbnail.ts";
 import {
+  PUBLISH_AT_STAYS_PRIVATE,
+  publishAtStaysPrivate,
+  publishTime,
+  Schedule,
+  ScheduleEdit,
+  scheduleOf,
   Video,
+  VideoEdits,
   VideoId,
+  VideoMetadata,
   videos,
   YoutubePrivacy,
-  type ScheduleEdit,
-  type VideoEdits,
 } from "../video.ts";
 
-const MAX_TITLE_LENGTH = 100;
-const MAX_DESCRIPTION_LENGTH = 5000;
+const VideoIdInput = VideoId.describe("The Video id, from yt video list");
 
-const Schedule = z.discriminatedUnion("privacy", [
-  z.object({ privacy: YoutubePrivacy }),
-  z.object({ privacy: z.literal("scheduled"), scheduledAt: z.iso.datetime({ offset: true }) }),
-]);
-
-const changeOf = <T extends z.ZodType>(value: T, what: string) =>
+const change = <T extends z.ZodType>(value: T, what: string) =>
   z
-    .object({ from: value.describe(`The ${what} before`), to: value.describe(`The ${what} after`) })
+    .object({
+      from: value.nullable().describe(`The ${what} before; null when it was unset`),
+      to: value.describe(`The ${what} after`),
+    })
     .optional()
     .describe(`The ${what}, when the call changes it`);
 
+const edited = VideoEdits.shape;
+
 const Changes = z.object({
-  title: changeOf(z.string(), "title"),
-  description: changeOf(z.string(), "description"),
-  tags: changeOf(z.array(z.string()), "tags"),
-  categoryId: changeOf(z.string(), "category id"),
-  language: changeOf(z.string().nullable(), "language of the title and description"),
-  madeForKids: changeOf(z.boolean().nullable(), "made-for-kids declaration"),
-  schedule: changeOf(Schedule, "privacy, with scheduledAt when it is a Scheduled Video"),
+  title: change(edited.title.unwrap(), "title"),
+  description: change(edited.description.unwrap(), "description"),
+  tags: change(edited.tags.unwrap(), "tags"),
+  categoryId: change(edited.categoryId.unwrap(), "category id"),
+  language: change(edited.language.unwrap(), "language of the title and description"),
+  audioLanguage: change(edited.language.unwrap(), "language spoken in the Video"),
+  madeForKids: change(edited.madeForKids.unwrap(), "made-for-kids declaration"),
+  schedule: z
+    .object({
+      from: Schedule.describe("The privacy and schedule before"),
+      to: ScheduleEdit.describe("The privacy and schedule after"),
+    })
+    .optional()
+    .describe("The privacy, with scheduledAt for a Scheduled Video, when the call changes it"),
 });
 
 type Changes = z.infer<typeof Changes>;
 
-const scheduleOf = (video: Video): ScheduleEdit =>
-  video.privacy === "scheduled"
-    ? { privacy: "scheduled", scheduledAt: video.scheduledAt }
-    : { privacy: video.privacy };
+const differs = <T>(from: T | null, to: T | undefined): to is T =>
+  to !== undefined && !isDeepStrictEqual(from, to);
 
-const changed = <T>(from: T, to: T | undefined) => (to === undefined ? {} : { from, to });
+const sameSchedule = (from: Schedule, to: ScheduleEdit): boolean =>
+  from.privacy === "scheduled"
+    ? to.privacy === "scheduled" && Date.parse(to.scheduledAt) === Date.parse(from.scheduledAt)
+    : to.privacy === from.privacy;
 
-const changesOf = (before: Video, edits: VideoEdits): Changes =>
-  Object.fromEntries(
-    Object.entries({
-      title: changed(before.title, edits.title),
-      description: changed(before.description, edits.description),
-      tags: changed(before.tags, edits.tags),
-      categoryId: changed(before.categoryId, edits.categoryId),
-      language: changed(before.language, edits.language),
-      madeForKids: changed(before.madeForKids, edits.madeForKids),
-      schedule: changed(scheduleOf(before), edits.schedule),
-    }).filter(([, change]) => "to" in change),
-  );
+const changesOf = (before: Video, edits: VideoEdits): Changes => {
+  const { title, description, tags, categoryId, language, madeForKids, schedule } = edits;
+  const languageChanges =
+    differs(before.language, language) || differs(before.audioLanguage, language);
+  const from = scheduleOf(before);
+  return {
+    ...(differs(before.title, title) ? { title: { from: before.title, to: title } } : {}),
+    ...(differs(before.description, description)
+      ? { description: { from: before.description, to: description } }
+      : {}),
+    ...(differs(before.tags, tags) ? { tags: { from: before.tags, to: tags } } : {}),
+    ...(differs(before.categoryId, categoryId)
+      ? { categoryId: { from: before.categoryId, to: categoryId } }
+      : {}),
+    ...(languageChanges && language !== undefined
+      ? {
+          language: { from: before.language, to: language },
+          audioLanguage: { from: before.audioLanguage, to: language },
+        }
+      : {}),
+    ...(differs(before.madeForKids, madeForKids)
+      ? { madeForKids: { from: before.madeForKids, to: madeForKids } }
+      : {}),
+    ...(schedule !== undefined && !sameSchedule(from, schedule)
+      ? { schedule: { from, to: schedule } }
+      : {}),
+  };
+};
 
 const editsOf = (changes: Changes): VideoEdits => ({
   title: changes.title?.to,
   description: changes.description?.to,
   tags: changes.tags?.to,
   categoryId: changes.categoryId?.to,
-  language: changes.language?.to ?? undefined,
-  madeForKids: changes.madeForKids?.to ?? undefined,
+  language: changes.language?.to,
+  madeForKids: changes.madeForKids?.to,
   schedule: changes.schedule?.to,
 });
 
@@ -108,86 +139,46 @@ const CHANGEABLE = [
   "madeForKids",
 ] as const;
 
-const VideoIdInput = VideoId.describe("The Video id, from yt video list");
+const UpdateInput = VideoMetadata.omit({ privacy: true, madeForKids: true })
+  .partial()
+  .extend({
+    id: VideoIdInput,
+    privacy: YoutubePrivacy.optional().describe(
+      "Who can watch the Video: public, unlisted or private. On a Scheduled Video, public or unlisted publishes it now and drops the schedule; private keeps the schedule unless --unschedule is passed",
+    ),
+    unschedule: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Drop a Scheduled Video's schedule; it stays private unless --privacy says otherwise",
+      ),
+    madeForKids: z
+      .boolean()
+      .optional()
+      .describe(
+        "Declare the Video made for kids, or not with --no-made-for-kids; this legal declaration also turns off personalised ads and Comments",
+      ),
+  })
+  .refine((edits) => edits.unschedule || CHANGEABLE.some((field) => edits[field] !== undefined), {
+    message:
+      "Pass at least one field to change: --title, --description, --tags, --category, --language, --privacy, --publish-at, --unschedule or --made-for-kids",
+  })
+  .refine(publishAtStaysPrivate, PUBLISH_AT_STAYS_PRIVATE)
+  .refine(({ publishAt, unschedule }) => publishAt === undefined || !unschedule, {
+    path: ["unschedule"],
+    message: "Pass --publish-at to reschedule or --unschedule to drop the schedule, not both",
+  });
 
 const update = defineCommand({
   description:
     "Change a Video's title, description, tags, category, language, privacy, schedule or made-for-kids declaration, keeping every field not passed as it is.",
-  input: z
-    .object({
-      id: VideoIdInput,
-      title: z
-        .string()
-        .min(1)
-        .max(MAX_TITLE_LENGTH)
-        .optional()
-        .describe("The new title, up to 100 characters"),
-      description: z
-        .string()
-        .max(MAX_DESCRIPTION_LENGTH)
-        .optional()
-        .describe("The new description, up to 5000 characters; an empty one clears it"),
-      tags: z
-        .array(z.string().min(1))
-        .optional()
-        .describe("The new tags, replacing every tag; '[]' clears them"),
-      category: z
-        .string()
-        .regex(/^\d+$/, "A category is YouTube's numeric category id")
-        .optional()
-        .describe("The new category id, such as 22 (People & Blogs) or 27 (Education)"),
-      language: z
-        .string()
-        .min(1)
-        .optional()
-        .describe("The new language of the title and description, as a code such as vi or en"),
-      privacy: YoutubePrivacy.optional().describe(
-        "The new privacy: public, unlisted or private. On a Scheduled Video, public or unlisted publishes it now and drops the schedule; private keeps the schedule unless --unschedule is passed",
-      ),
-      publishAt: z.iso
-        .datetime({ offset: true })
-        .optional()
-        .describe(
-          "Schedule or reschedule the Video: when YouTube makes it public, an ISO time with its offset in the future. Only a private Video that has never been published can be scheduled",
-        ),
-      unschedule: z
-        .boolean()
-        .default(false)
-        .describe(
-          "Drop a Scheduled Video's schedule; it stays private unless --privacy says otherwise",
-        ),
-      madeForKids: z
-        .boolean()
-        .optional()
-        .describe(
-          "Declare the Video made for kids, or not with --no-made-for-kids; this legal declaration also turns off personalised ads and Comments",
-        ),
-    })
-    .refine((edits) => edits.unschedule || CHANGEABLE.some((field) => edits[field] !== undefined), {
-      message:
-        "Pass at least one field to change: --title, --description, --tags, --category, --language, --privacy, --publish-at, --unschedule or --made-for-kids",
-    })
-    .refine(
-      ({ publishAt, privacy }) => publishAt === undefined || (privacy ?? "private") === "private",
-      {
-        path: ["privacy"],
-        message: "A Video with --publish-at stays private until then; leave --privacy out",
-      },
-    )
-    .refine(({ publishAt, unschedule }) => publishAt === undefined || !unschedule, {
-      path: ["unschedule"],
-      message: "Pass --publish-at to reschedule or --unschedule to drop the schedule, not both",
-    }),
+  input: UpdateInput,
   output: Video,
   positionals: ["id"],
   effect: "write",
   target: "id",
-  uses: { videos },
+  uses: { videos, publishTime },
   errors: {
-    PUBLISH_AT_PAST: {
-      exit: "usage",
-      description: "--publish-at is not in the future; nothing was changed.",
-    },
     VIDEO_NOT_SCHEDULED: {
       exit: "usage",
       description: "--unschedule was passed for a Video that is not a Scheduled Video.",
@@ -201,22 +192,23 @@ const update = defineCommand({
     },
     { description: "Drop a schedule", input: { id: "9t4duGG15pE", unschedule: true } },
   ],
-  plan: async ({ id, category, privacy, publishAt, unschedule, ...fields }, ctx) => {
-    const now = ctx.clock.now();
-    if (publishAt !== undefined && Date.parse(publishAt) <= now) {
-      throw ctx.fail(
-        "PUBLISH_AT_PAST",
-        `--publish-at ${publishAt} is not after now, ${new Date(now).toISOString()}.`,
-        { hint: "Give a time in the future, with its offset, such as 2026-12-01T19:00:00+07:00." },
-      );
-    }
-    const before = await ctx.videos.find(id);
-    if (before === undefined) {
-      throw ctx.fail("YOUTUBE_NOT_FOUND", `YouTube has no Video with id ${id}.`, {
-        details: { id },
-        hint: "Check the id with yt video list: the Video was deleted, or it is not this Channel's.",
-      });
-    }
+  plan: async (
+    {
+      id,
+      title,
+      description,
+      tags,
+      category,
+      language,
+      madeForKids,
+      privacy,
+      publishAt,
+      unschedule,
+    },
+    ctx,
+  ) => {
+    ctx.publishTime.check(publishAt);
+    const before = await ctx.videos.get(id);
     const outcome = newScheduleOf(before, { privacy, publishAt, unschedule });
     if (!outcome.ok && outcome.reason === "published") {
       throw ctx.fail(
@@ -235,12 +227,24 @@ const update = defineCommand({
         { details: { id, privacy: before.privacy } },
       );
     }
-    return {
-      id,
-      changes: changesOf(before, { ...fields, categoryId: category, schedule: outcome.schedule }),
-    };
+    const changes = changesOf(before, {
+      title,
+      description,
+      tags,
+      categoryId: category,
+      language,
+      madeForKids,
+      schedule: outcome.schedule,
+    });
+    if (Object.keys(changes).length === 0) {
+      ctx.log(`Video ${id} already has every value passed, so there is nothing to write.`);
+    }
+    return { id, changes };
   },
-  apply: ({ id, changes }, ctx) => ctx.videos.replace(id, editsOf(changes)),
+  apply: ({ id, changes }, ctx) =>
+    Object.keys(changes).length === 0
+      ? ctx.videos.get(id)
+      : ctx.videos.replace(id, editsOf(changes)),
 });
 
 const thumbnailSet = defineCommand({
@@ -273,16 +277,7 @@ const remove = defineCommand({
   target: "id",
   uses: { videos },
   examples: [{ input: { id: "9t4duGG15pE" } }],
-  plan: async ({ id }, ctx) => {
-    const video = await ctx.videos.find(id);
-    if (video === undefined) {
-      throw ctx.fail("YOUTUBE_NOT_FOUND", `YouTube has no Video with id ${id}.`, {
-        details: { id },
-        hint: "Check the id with yt video list: the Video was deleted, or it is not this Channel's.",
-      });
-    }
-    return { delete: video };
-  },
+  plan: async ({ id }, ctx) => ({ delete: await ctx.videos.get(id) }),
   apply: async ({ delete: video }, ctx) => {
     await ctx.videos.remove(video.id);
     return video;
