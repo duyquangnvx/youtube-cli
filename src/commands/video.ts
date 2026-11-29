@@ -2,7 +2,7 @@ import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { clockOf, counted } from "../numbers.ts";
-import { Video, VideoId, VideoPrivacy, videos, VideoSummary } from "../video.ts";
+import { Video, VideoId, VideoPrivacy, videos, VideoSummary } from "../videos.ts";
 
 const DEFAULT_LIMIT = 50;
 

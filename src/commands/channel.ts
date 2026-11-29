@@ -1,7 +1,7 @@
 import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { Channel, channels } from "../channel.ts";
+import { Channel, channels } from "../channels.ts";
 import { counted } from "../numbers.ts";
 
 const get = defineCommand({

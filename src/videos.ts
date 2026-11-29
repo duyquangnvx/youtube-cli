@@ -1,7 +1,7 @@
 import { defineResource, type FailOptions } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { channels } from "./channel.ts";
+import { channels } from "./channels.ts";
 
 import {
   Count,

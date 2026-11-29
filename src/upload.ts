@@ -9,7 +9,7 @@ import {
   VideoId,
   VideoMetadata,
   YoutubePrivacy,
-} from "./video.ts";
+} from "./videos.ts";
 import { RESUME_INCOMPLETE, youtube, youtubeErrors, type UploadAnswer } from "./youtube.ts";
 
 const KIB = 1024;

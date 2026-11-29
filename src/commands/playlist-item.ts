@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { Count } from "../numbers.ts";
 import { PlaylistId, PlaylistItem, PlaylistItemId, playlists } from "../playlists.ts";
-import { VideoId } from "../video.ts";
+import { VideoId } from "../videos.ts";
 
 const EXAMPLE_PLAYLIST = "PLxxxxxxxxxxx";
 const EXAMPLE_ITEM = "UExxxxxxxxxxx";

@@ -1,7 +1,7 @@
 import { defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { channels } from "./channel.ts";
+import { channels } from "./channels.ts";
 import {
   cursorCodec,
   INVALID_CURSOR_HINT,
@@ -16,7 +16,7 @@ import {
   type Youtube,
   type YoutubePage,
 } from "./youtube.ts";
-import { VideoId } from "./video.ts";
+import { VideoId } from "./videos.ts";
 
 const PAGE_SIZE_MAX = 100;
 const THREAD_CHECKS_AT_ONCE = 5;

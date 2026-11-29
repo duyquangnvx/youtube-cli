@@ -2,7 +2,7 @@ import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { Comment, CommentId, comments, ListedComment } from "../comments.ts";
-import { VideoId } from "../video.ts";
+import { VideoId } from "../videos.ts";
 import { pageOut } from "./page-out.ts";
 
 const DEFAULT_LIMIT = 20;
