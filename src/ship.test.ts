@@ -29,6 +29,9 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
+const readSkill = (): Promise<string> =>
+  readFile(new URL("../skills/yt/SKILL.md", import.meta.url), "utf8");
+
 const fakeRegistry =
   (prefix: string): NpmRun =>
   async (args) => {
@@ -56,10 +59,37 @@ test("the README gives the Setup Line", async () => {
 
 test("the Skill holds the Skill Header of this agentcli", async () => {
   const { frontmatter, body } = skillHeaderOf(cli);
-  const skill = await readFile(new URL("../skills/yt/SKILL.md", import.meta.url), "utf8");
+  const skill = await readSkill();
 
   expect(skill).toContain(`\n${frontmatter}\n---\n`);
   expect(skill).toContain(body);
+});
+
+const COMMAND_SPAN = /`yt ([^`]+)`/gu;
+const COMMAND_WORD = /^[a-z]+$/u;
+
+const schemaCommands = (): string[] => cli.schema().commands.map((command) => command.command);
+
+const commandsNamedIn = (skill: string): string[] =>
+  [...skill.matchAll(COMMAND_SPAN)].flatMap((match) => {
+    const words = (match[1] ?? "").split(" ");
+    const end = words.findIndex((word) => !COMMAND_WORD.test(word));
+    const command = words.slice(0, end === -1 ? words.length : end).join(" ");
+    return command === "" ? [] : [command];
+  });
+
+test("the Skill names every command in --schema as `yt <command>`", async () => {
+  const named = new Set(commandsNamedIn(await readSkill()));
+
+  expect(schemaCommands().filter((command) => !named.has(command))).toEqual([]);
+});
+
+test("every `yt <command>` the Skill names is a command in --schema", async () => {
+  const commands = new Set(schemaCommands());
+
+  expect(commandsNamedIn(await readSkill()).filter((command) => !commands.has(command))).toEqual(
+    [],
+  );
 });
 
 test("setup --dry-run plans to copy the yt Skill into the agents' skill folders", async () => {

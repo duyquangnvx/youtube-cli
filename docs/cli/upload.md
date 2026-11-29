@@ -36,6 +36,15 @@ Do not run the upload again, as it would upload a second copy: fix what `code` s
 
 `YOUTUBE_FORBIDDEN` on the thumbnail step usually means the Channel is not verified, as YouTube sets custom thumbnails only on a verified Channel: tell the user to verify it at <https://www.youtube.com/verify>. Until then the Video keeps the thumbnail YouTube picks. The other codes are in [editing-videos.md](editing-videos.md#when-it-fails), [playlists.md](playlists.md) and [README.md](README.md#when-youtube-refuses-a-call).
 
+## Uploading an audiobook's chapters
+
+`yt` knows nothing of books: an audiobook is one Playlist (`--playlist`) with one Video per chapter, each its own `video upload` call with its fields, `publishAt` included, in a JSON file passed as `--input` ([What to pass](#what-to-pass)). A batch adds these steps:
+
+1. Dry-run every chapter's call and show the user the whole batch before uploading any.
+2. Upload the chapters in chapter order, one call at a time: `--playlist` adds each Video at the Playlist's end, so they land in order.
+3. Stop at the first failure and act on its code in [When it fails](#when-it-fails), or [Thumbnail and Playlist](#thumbnail-and-playlist) for `UPLOAD_UNFINISHED`. On `UPLOAD_LIMIT_REACHED` or `QUOTA_EXCEEDED`, tell the user which chapters are left and when they can go (`details.retryAt`).
+4. Check the order with `yt playlist get <playlist>`: it is checked once every uploaded chapter's `playlistItem.id` is in the list at the position the user wants. While one is missing, YouTube does not show it yet: run `playlist get` again in a few seconds. Put a chapter in place with `yt playlist item move <item> --position <n>` ([playlists.md](playlists.md#add-move-and-remove-playlist-items)).
+
 ## When it fails
 
 | Code                                 | Exit | What to do                                                                                                                                                                                                                                                                                                                                                     |
