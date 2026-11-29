@@ -4,8 +4,13 @@ What changed in each release of `@duyquangnvx/youtube-cli`, newest first. Each c
 
 ## Unreleased
 
+### Changed
+
+- `yt --help` states that every Command Line `yt` prints, such as a `next` call or an `UPLOAD_UNFINISHED` `finish` line, is quoted for POSIX sh (sh, bash, zsh, Git Bash), not PowerShell or cmd.exe, and what to do from another shell.
+
 ### Fixed
 
+- A Command Line value that starts with `=` is quoted, so zsh no longer expands it.
 - `docs/cli/sign-in.md` no longer says every sign-in expires 7 days after login: Google applies that expiry only to an OAuth client in Testing.
 
 ## v0.1.0 (2026-11-29)
