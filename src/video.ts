@@ -202,6 +202,7 @@ interface VideoPage {
 export interface Videos {
   readonly list: (page: Page, filter: Filter) => Promise<VideoPage>;
   readonly find: (id: string) => Promise<Video | undefined>;
+  readonly findMany: (ids: readonly string[]) => Promise<readonly Video[]>;
 }
 
 export const videos = defineResource({
@@ -248,6 +249,12 @@ export const videos = defineResource({
         };
       },
       find: async (id) => (await byIds([id]))[0],
+      findMany: async (ids) => {
+        const found: Video[] = [];
+        for (let start = 0; start < ids.length; start += YOUTUBE_MAX_RESULTS)
+          found.push(...(await byIds(ids.slice(start, start + YOUTUBE_MAX_RESULTS))));
+        return found;
+      },
     };
   },
 });

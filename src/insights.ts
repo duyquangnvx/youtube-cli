@@ -1,7 +1,9 @@
 import { CliError, defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { youtube, type Youtube } from "./youtube.ts";
+import { Count } from "./numbers.ts";
+import { videos } from "./video.ts";
+import { youtube } from "./youtube.ts";
 
 const PLAIN_METRICS = [
   "views",
@@ -14,7 +16,7 @@ const PLAIN_METRICS = [
   "shares",
 ].join(",");
 const MONETARY_METRICS = `${PLAIN_METRICS},estimatedRevenue,estimatedAdRevenue,cpm`;
-export const TOP_MAX = 50;
+const MY_CHANNEL = "channel==MINE";
 
 const PlainRow = z.object({
   views: z.number(),
@@ -37,8 +39,6 @@ type Monetary = z.infer<typeof Monetary>;
 
 const DayRow = PlainRow.extend({ day: z.string().optional() });
 const VideoRow = PlainRow.extend({ video: z.string() });
-
-const MY_CHANNEL = "channel==MINE";
 
 const tableOf = <T>(row: z.ZodType<T>): z.ZodType<readonly T[]> =>
   z
@@ -81,12 +81,9 @@ const NOTHING: PlainRow & Monetary = {
   cpm: 0,
 };
 
-const RevenueReason = z.enum(["notRequested", "notMonetised"]);
-type RevenueReason = z.infer<typeof RevenueReason>;
-
 type Rows<P extends PlainRow> =
-  | { readonly revenue: true; readonly rows: readonly (P & Monetary)[] }
-  | { readonly revenue: false; readonly reason: RevenueReason; readonly rows: readonly P[] };
+  | { readonly status: "reported"; readonly rows: readonly (P & Monetary)[] }
+  | { readonly status: "notRequested" | "notMonetised"; readonly rows: readonly P[] };
 
 const Forbidden = z.object({ reason: z.literal("forbidden") });
 
@@ -97,15 +94,27 @@ const isForbidden = (error: unknown): error is CliError =>
 
 type Query = Readonly<Record<string, string>>;
 
-const Count = z.number().int().nonnegative();
 const Amount = z.number().nonnegative();
-const IsoDate = z.iso.date();
+export const IsoDate = z.iso.date();
 
-const Revenue = z.object({
-  estimatedRevenue: Amount.describe("Estimated net revenue from every source, in USD"),
-  estimatedAdRevenue: Amount.describe("Estimated net revenue from ads, in USD"),
-  cpm: Amount.describe("Gross revenue per thousand ad impressions, in USD"),
-});
+const Revenue = z
+  .discriminatedUnion("status", [
+    z.object({
+      status: z.literal("reported").describe("YouTube answered the revenue figures"),
+      estimatedRevenue: Amount.describe("Estimated net revenue from every source, in USD"),
+      estimatedAdRevenue: Amount.describe("Estimated net revenue from ads, in USD"),
+      cpm: Amount.describe("Gross revenue per thousand ad impressions, in USD"),
+    }),
+    z.object({ status: z.literal("notRequested").describe("--revenue was not given") }),
+    z.object({
+      status: z
+        .literal("notMonetised")
+        .describe("YouTube refused the revenue figures with 403 forbidden"),
+    }),
+  ])
+  .describe(
+    "reported with estimated revenue, ad revenue and CPM; notRequested without --revenue; notMonetised when YouTube refuses revenue with 403. YouTube may report zeros for a Channel that is not monetised, which reads the same as a monetised Channel that earned nothing",
+  );
 
 export const Figures = z.object({
   views: Count.describe("Views"),
@@ -116,12 +125,7 @@ export const Figures = z.object({
   likes: Count.describe("Likes"),
   comments: Count.describe("Comments"),
   shares: Count.describe("Shares"),
-  revenue: Revenue.nullable().describe(
-    "Estimated revenue, ad revenue and CPM; null without --revenue or for a Channel that is not monetised",
-  ),
-  revenueReason: RevenueReason.nullable().describe(
-    "Why revenue is null: notRequested without --revenue, notMonetised for a Channel outside the Partner Program; null when revenue is given",
-  ),
+  revenue: Revenue,
 });
 export type Figures = z.infer<typeof Figures>;
 
@@ -155,12 +159,6 @@ const SORT_OF: Readonly<Record<TopSort, string>> = {
   "watch-time": "-estimatedMinutesWatched",
 };
 
-const VideoTitles = z.object({
-  items: z
-    .array(z.object({ id: z.string(), snippet: z.object({ title: z.string() }) }))
-    .default([]),
-});
-
 const plainFiguresOf = (row: PlainRow) => ({
   views: row.views,
   watchTimeMinutes: row.estimatedMinutesWatched,
@@ -172,24 +170,24 @@ const plainFiguresOf = (row: PlainRow) => ({
   shares: row.shares,
 });
 
-const figuresOf = <P extends PlainRow>(rows: Rows<P>): readonly (readonly [P, Figures])[] =>
-  rows.revenue
-    ? rows.rows.map((row) => [
-        row,
-        {
-          ...plainFiguresOf(row),
-          revenue: {
-            estimatedRevenue: row.estimatedRevenue,
-            estimatedAdRevenue: row.estimatedAdRevenue,
-            cpm: row.cpm,
-          },
-          revenueReason: null,
+const figuresOf = <P extends PlainRow>(found: Rows<P>): readonly (readonly [P, Figures])[] => {
+  if (found.status === "reported") {
+    return found.rows.map((row) => [
+      row,
+      {
+        ...plainFiguresOf(row),
+        revenue: {
+          status: "reported",
+          estimatedRevenue: row.estimatedRevenue,
+          estimatedAdRevenue: row.estimatedAdRevenue,
+          cpm: row.cpm,
         },
-      ])
-    : rows.rows.map((row) => [
-        row,
-        { ...plainFiguresOf(row), revenue: null, revenueReason: rows.reason },
-      ]);
+      },
+    ]);
+  }
+  const { status } = found;
+  return found.rows.map((row) => [row, { ...plainFiguresOf(row), revenue: { status } }]);
+};
 
 interface Period {
   readonly from: string;
@@ -204,7 +202,7 @@ interface ReportRequest extends Period {
 
 interface TopRequest extends Period {
   readonly sort: TopSort;
-  readonly limit: number;
+  readonly count: number;
 }
 
 export interface Insights {
@@ -213,37 +211,34 @@ export interface Insights {
 }
 
 export const insights = defineResource({
-  uses: { youtube },
+  uses: { youtube, videos },
   create: (ctx): Insights => {
-    const api: Youtube = ctx.youtube;
     const read = async <P extends PlainRow>(
       query: Query,
       schemas: RowSchemas<P>,
       revenue: boolean,
     ): Promise<Rows<P>> => {
       const plain = () =>
-        api.report({ ids: MY_CHANNEL, ...query, metrics: PLAIN_METRICS }, tableOf(schemas.plain));
-      if (!revenue) return { revenue: false, reason: "notRequested", rows: await plain() };
-      let rows: readonly (P & Monetary)[];
+        ctx.youtube.report(
+          { ids: MY_CHANNEL, ...query, metrics: PLAIN_METRICS },
+          tableOf(schemas.plain),
+        );
+      if (!revenue) return { status: "notRequested", rows: await plain() };
       try {
-        rows = await api.report(
+        const rows = await ctx.youtube.report(
           { ids: MY_CHANNEL, ...query, metrics: MONETARY_METRICS },
           tableOf(schemas.monetary),
         );
+        return { status: "reported", rows };
       } catch (error) {
         if (!isForbidden(error)) throw error;
         try {
-          return { revenue: false, reason: "notMonetised", rows: await plain() };
+          return { status: "notMonetised", rows: await plain() };
         } catch (plainError) {
           ctx.log(`The same query without revenue failed too: ${String(plainError)}`);
           throw error;
         }
       }
-      if (rows.length > 0) return { revenue: true, rows };
-      const plainRows = await plain();
-      return plainRows.length > 0
-        ? { revenue: false, reason: "notMonetised", rows: plainRows }
-        : { revenue: true, rows: [] };
     };
 
     return {
@@ -258,17 +253,15 @@ export const insights = defineResource({
           DAY_ROWS,
           revenue,
         );
-        const nothingInPeriod = by === "period" && found.rows.length === 0;
-        const rows = figuresOf(
-          nothingInPeriod
-            ? found.revenue
-              ? { revenue: true, rows: [NOTHING] }
-              : { revenue: false, reason: found.reason, rows: [NOTHING] }
-            : found,
-        ).map(([row, figures]): InsightRow => ({ day: row.day ?? null, ...figures }));
+        const total =
+          by === "period" && found.rows.length === 0 ? { ...found, rows: [NOTHING] } : found;
+        const rows = figuresOf(total).map(([row, figures]): InsightRow => ({
+          day: row.day ?? null,
+          ...figures,
+        }));
         return { from, to, by, rows: [...rows] };
       },
-      top: async ({ from, to, sort, limit, revenue }) => {
+      top: async ({ from, to, sort, count, revenue }) => {
         const ranked = figuresOf(
           await read(
             {
@@ -276,21 +269,14 @@ export const insights = defineResource({
               endDate: to,
               dimensions: "video",
               sort: SORT_OF[sort],
-              maxResults: String(Math.min(limit, TOP_MAX)),
+              maxResults: String(count),
             },
             VIDEO_ROWS,
             revenue,
           ),
         );
-        const ids = ranked.map(([row]) => row.video);
-        const { items } =
-          ids.length === 0
-            ? { items: [] }
-            : await api.get(
-                { path: "/videos", query: { part: "snippet", id: ids.join(",") } },
-                VideoTitles,
-              );
-        const titles = new Map(items.map((item) => [item.id, item.snippet.title]));
+        const found = await ctx.videos.findMany(ranked.map(([row]) => row.video));
+        const titles = new Map(found.map((video) => [video.id, video.title]));
         return ranked.map(([row, figures]) => ({
           videoId: row.video,
           title: titles.get(row.video) ?? null,

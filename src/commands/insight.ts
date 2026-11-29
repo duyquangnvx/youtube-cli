@@ -5,15 +5,16 @@ import {
   By,
   InsightReport,
   insights,
-  TOP_MAX,
+  IsoDate,
   TopSort,
   TopVideo,
   type Figures,
 } from "../insights.ts";
+import { counted, SECONDS_PER_MINUTE } from "../numbers.ts";
 
-const SECONDS_PER_MINUTE = 60;
+const TOP_COUNT_DEFAULT = 10;
+const TOP_COUNT_MAX = 50;
 
-const IsoDate = z.iso.date();
 const period = {
   from: IsoDate.describe("First day of the period, as an ISO date such as 2026-11-01"),
   to: IsoDate.describe("Last day of the period, as an ISO date, on or after --from"),
@@ -24,26 +25,30 @@ const INVERTED = { message: "--to must be on or after --from", path: ["to"] };
 const revenueFlag = z
   .boolean()
   .default(false)
-  .describe("Add estimated revenue, ad revenue and CPM, for a monetised Channel");
+  .describe(
+    "Add estimated revenue, ad revenue and CPM; a Channel that is not monetised may get zeros, or notMonetised when YouTube refuses",
+  );
 const byFlag = By.default("period").describe(
   "period for one total of the period, day for one row per day",
 );
 
-const counted = (count: number, noun: string): string => `${count.toLocaleString("en-US")} ${noun}`;
 const dollars = (amount: number): string => `$${amount.toFixed(2)}`;
 const duration = (seconds: number): string => {
   const whole = Math.round(seconds);
   return `${Math.floor(whole / SECONDS_PER_MINUTE)}:${String(whole % SECONDS_PER_MINUTE).padStart(2, "0")}`;
 };
 
-const revenueText = (figures: Figures): readonly string[] => {
-  if (figures.revenue !== null) {
-    const { estimatedRevenue, estimatedAdRevenue, cpm } = figures.revenue;
-    return [
-      `${dollars(estimatedRevenue)} revenue, ${dollars(estimatedAdRevenue)} from ads, ${dollars(cpm)} CPM`,
-    ];
+const revenueText = ({ revenue }: Figures): readonly string[] => {
+  switch (revenue.status) {
+    case "reported":
+      return [
+        `${dollars(revenue.estimatedRevenue)} revenue, ${dollars(revenue.estimatedAdRevenue)} from ads, ${dollars(revenue.cpm)} CPM`,
+      ];
+    case "notMonetised":
+      return ["no revenue: not monetised"];
+    case "notRequested":
+      return [];
   }
-  return figures.revenueReason === "notMonetised" ? ["no revenue: not monetised"] : [];
 };
 
 const figuresLine = (figures: Figures): string =>
@@ -111,35 +116,30 @@ const video = defineCommand({
 });
 
 const top = defineCommand({
-  description: `List the Videos with the most views or watch time over a period, best first, with each one's Insights; at most ${TOP_MAX}, in one page.`,
+  description: `List the ${TOP_COUNT_DEFAULT} (or --count, up to ${TOP_COUNT_MAX}) Videos with the most views or watch time over a period, best first, with each one's Insights; YouTube does not page this list.`,
   input: z
     .object({
       ...period,
       sort: TopSort.default("views").describe("Rank by views or by minutes watched"),
+      count: z
+        .int()
+        .min(1)
+        .max(TOP_COUNT_MAX)
+        .default(TOP_COUNT_DEFAULT)
+        .describe(
+          `How many Videos, 1 to ${TOP_COUNT_MAX}; yt's cap, so their titles take one videos.list call`,
+        ),
       revenue: revenueFlag,
     })
     .refine(inOrder, INVERTED),
   output: z.array(TopVideo),
-  list: { limit: 10 },
   uses: { insights },
-  errors: {
-    INSIGHT_CURSOR_INVALID: {
-      exit: "usage",
-      description:
-        "insight top answers in one page and hands back no cursor, as YouTube does not page its top Videos.",
+  examples: [
+    {
+      input: { from: "2026-11-01", to: "2026-11-28", sort: "views", count: 10, revenue: false },
     },
-  },
-  examples: [{ input: { from: "2026-11-01", to: "2026-11-28", sort: "views", revenue: false } }],
-  run: async ({ cursor, ...request }, ctx) => {
-    if (cursor !== undefined) {
-      throw ctx.fail(
-        "INSIGHT_CURSOR_INVALID",
-        `insight top hands back no cursor, so "${cursor}" is not one.`,
-        { hint: `Leave --cursor out, and raise --limit, up to ${TOP_MAX}, for more Videos.` },
-      );
-    }
-    return [...(await ctx.insights.top(request))];
-  },
+  ],
+  run: async (request, ctx) => [...(await ctx.insights.top(request))],
   render: (videos) =>
     videos
       .map((entry) => `${entry.title ?? "(no title)"} (${entry.videoId})\n  ${figuresLine(entry)}`)

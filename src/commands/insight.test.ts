@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 
 import { cli } from "../cli.ts";
 import { googleError, tokenAnswer, type GoogleAnswer } from "../testing/google.ts";
-import { REPORTS, report, VIDEOS, videoTitles } from "../testing/insights.ts";
+import { REPORTS, report } from "../testing/insights.ts";
+import { VIDEOS, videoList } from "../testing/videos.ts";
 import { ALICE, signedIn, type SignedIn } from "../testing/signed-in.ts";
 
 const PLAIN =
@@ -41,7 +42,7 @@ test("insight channel reports the period's views, watch time, subscribers and en
     from: "2026-11-01",
     to: "2026-11-28",
     by: "period",
-    rows: [{ day: null, ...FIGURES, revenue: null, revenueReason: "notRequested" }],
+    rows: [{ day: null, ...FIGURES, revenue: { status: "notRequested" } }],
   });
   expect(reportQueries(fake)).toEqual([
     {
@@ -76,7 +77,13 @@ test("insight channel --by day reports one row per day, oldest first", async () 
   expect(data).toMatchObject({
     by: "day",
     rows: [
-      { day: "2026-11-01", views: 700, watchTimeMinutes: 2000, shares: 4, revenue: null },
+      {
+        day: "2026-11-01",
+        views: 700,
+        watchTimeMinutes: 2000,
+        shares: 4,
+        revenue: { status: "notRequested" },
+      },
       { day: "2026-11-02", views: 800, subscribersGained: 20, subscribersLost: 3 },
     ],
   });
@@ -110,7 +117,9 @@ test("a period with no rows from Google is a total of zeros", async () => {
   expect(exitCode).toBe(0);
   expect(data).toMatchObject({
     by: "period",
-    rows: [{ day: null, views: 0, watchTimeMinutes: 0, likes: 0, revenue: null }],
+    rows: [
+      { day: null, views: 0, watchTimeMinutes: 0, likes: 0, revenue: { status: "notRequested" } },
+    ],
   });
 });
 
@@ -145,7 +154,7 @@ test("insight video reports the same figures for one Video", async () => {
     from: "2026-11-01",
     to: "2026-11-28",
     by: "period",
-    rows: [{ day: null, ...FIGURES, revenue: null, revenueReason: "notRequested" }],
+    rows: [{ day: null, ...FIGURES, revenue: { status: "notRequested" } }],
   });
   expect(reportQueries(fake)).toEqual([
     {
@@ -221,8 +230,12 @@ test("--revenue on a monetised Channel adds estimated revenue, ad revenue and CP
     rows: [
       {
         ...FIGURES,
-        revenue: { estimatedRevenue: 12.34, estimatedAdRevenue: 10.5, cpm: 3.21 },
-        revenueReason: null,
+        revenue: {
+          status: "reported",
+          estimatedRevenue: 12.34,
+          estimatedAdRevenue: 10.5,
+          cpm: 3.21,
+        },
       },
     ],
   });
@@ -247,7 +260,7 @@ test("--revenue --by day gives each day its revenue", async () => {
 
   expect(data).toMatchObject({
     rows: [
-      { day: "2026-11-01", revenue: { estimatedRevenue: 5.5 } },
+      { day: "2026-11-01", revenue: { status: "reported", estimatedRevenue: 5.5 } },
       { day: "2026-11-02", revenue: { estimatedRevenue: 6.84, cpm: 3.4 } },
     ],
   });
@@ -260,7 +273,7 @@ const forbidden = googleError({
   domain: "global",
 });
 
-test("--revenue on a Channel Google answers 403 forbidden for gives the figures with revenue null, notMonetised", async () => {
+test("--revenue on a Channel Google answers 403 forbidden for gives the figures with revenue notMonetised", async () => {
   const fake = await withReports(
     forbidden,
     report(PLAIN_COLUMNS, [[1500, 4200, 168, 30, 4, 120, 15, 9]]),
@@ -273,7 +286,7 @@ test("--revenue on a Channel Google answers 403 forbidden for gives the figures 
 
   expect(exitCode).toBe(0);
   expect(data).toMatchObject({
-    rows: [{ ...FIGURES, revenue: null, revenueReason: "notMonetised" }],
+    rows: [{ ...FIGURES, revenue: { status: "notMonetised" } }],
   });
   expect(reportQueries(fake).map((query) => query.metrics)).toEqual([MONETARY, PLAIN]);
 });
@@ -324,22 +337,8 @@ test("a refusal of the revenue query other than forbidden fails as it is, withou
   expect(reportQueries(fake)).toHaveLength(1);
 });
 
-test("a revenue query Google answers with no rows, while the plain one has rows, means notMonetised", async () => {
-  const fake = await withReports(
-    report(MONETARY_COLUMNS, []),
-    report(PLAIN_COLUMNS, [[1500, 4200, 168, 30, 4, 120, 15, 9]]),
-  );
-
-  const { data } = await cli.run(["insight", "channel", ...PERIOD, "--revenue"], fake.options());
-
-  expect(data).toMatchObject({
-    rows: [{ ...FIGURES, revenue: null, revenueReason: "notMonetised" }],
-  });
-  expect(reportQueries(fake).map((query) => query.metrics)).toEqual([MONETARY, PLAIN]);
-});
-
-test("when neither query has rows, the period is all zeros, revenue included", async () => {
-  const fake = await withReports(report(MONETARY_COLUMNS, []), report(PLAIN_COLUMNS, []));
+test("a revenue query Google answers with no rows is no rows: a period total of zeros, reported, from one query", async () => {
+  const fake = await withReports(report(MONETARY_COLUMNS, []));
 
   const { data } = await cli.run(["insight", "channel", ...PERIOD, "--revenue"], fake.options());
 
@@ -347,8 +346,25 @@ test("when neither query has rows, the period is all zeros, revenue included", a
     rows: [
       {
         views: 0,
-        revenue: { estimatedRevenue: 0, estimatedAdRevenue: 0, cpm: 0 },
-        revenueReason: null,
+        revenue: { status: "reported", estimatedRevenue: 0, estimatedAdRevenue: 0, cpm: 0 },
+      },
+    ],
+  });
+  expect(reportQueries(fake).map((query) => query.metrics)).toEqual([MONETARY]);
+});
+
+test("YouTube's revenue zeros are reported as they are, as YouTube may answer them for a Channel that is not monetised", async () => {
+  const fake = await withReports(
+    report(MONETARY_COLUMNS, [[85, 1058, 1075, 0, 0, 0, 1, 0, 0, 0, 0]]),
+  );
+
+  const { data } = await cli.run(["insight", "channel", ...PERIOD, "--revenue"], fake.options());
+
+  expect(data).toMatchObject({
+    rows: [
+      {
+        views: 85,
+        revenue: { status: "reported", estimatedRevenue: 0, estimatedAdRevenue: 0, cpm: 0 },
       },
     ],
   });
@@ -356,28 +372,36 @@ test("when neither query has rows, the period is all zeros, revenue included", a
 
 const TOP_COLUMNS = ["video", ...PLAIN_COLUMNS];
 
-const withTop = (...answers: readonly [GoogleAnswer, ...GoogleAnswer[]]): Promise<SignedIn> =>
+const withTop = (
+  reports: readonly GoogleAnswer[],
+  ...titles: readonly GoogleAnswer[]
+): Promise<SignedIn> =>
   signedIn(cli, [ALICE], {
-    routes: {
-      [`GET ${REPORTS}`]: answers.slice(0, -1),
-      [`GET ${VIDEOS}`]: answers.slice(-1),
-    },
+    routes: { [`GET ${REPORTS}`]: reports, [`GET ${VIDEOS}`]: titles },
   });
 
 test("insight top lists the most viewed Videos, best first, with their titles", async () => {
   const fake = await withTop(
-    report(TOP_COLUMNS, [
-      ["vid-2", 900, 2500, 166, 12, 1, 80, 9, 5],
-      ["vid-1", 600, 1700, 170, 18, 3, 40, 6, 4],
-    ]),
-    videoTitles(["vid-1", "Chapter 1"], ["vid-2", "Chapter 2"]),
+    [
+      report(TOP_COLUMNS, [
+        ["vid-2", 900, 2500, 166, 12, 1, 80, 9, 5],
+        ["vid-1", 600, 1700, 170, 18, 3, 40, 6, 4],
+      ]),
+    ],
+    videoList({ id: "vid-1", title: "Chapter 1" }, { id: "vid-2", title: "Chapter 2" }),
   );
 
   const { exitCode, data } = await cli.run(["insight", "top", ...PERIOD], fake.options());
 
   expect(exitCode).toBe(0);
   expect(data).toMatchObject([
-    { videoId: "vid-2", title: "Chapter 2", views: 900, watchTimeMinutes: 2500, revenue: null },
+    {
+      videoId: "vid-2",
+      title: "Chapter 2",
+      views: 900,
+      watchTimeMinutes: 2500,
+      revenue: { status: "notRequested" },
+    },
     { videoId: "vid-1", title: "Chapter 1", views: 600, subscribersGained: 18 },
   ]);
   expect(reportQueries(fake)).toEqual([
@@ -393,14 +417,11 @@ test("insight top lists the most viewed Videos, best first, with their titles", 
   ]);
   const titles = fake.requests.at(-1);
   expect(`${titles?.url.origin}${titles?.url.pathname}`).toBe(VIDEOS);
-  expect(Object.fromEntries(titles?.url.searchParams ?? [])).toEqual({
-    part: "snippet",
-    id: "vid-2,vid-1",
-  });
+  expect(titles?.url.searchParams.get("id")).toBe("vid-2,vid-1");
 });
 
 test("insight top --sort watch-time ranks by minutes watched", async () => {
-  const fake = await withTop(report(TOP_COLUMNS, []), videoTitles());
+  const fake = await withTop([report(TOP_COLUMNS, [])]);
 
   const { exitCode, data } = await cli.run(
     ["insight", "top", ...PERIOD, "--sort", "watch-time"],
@@ -415,17 +436,19 @@ test("insight top --sort watch-time ranks by minutes watched", async () => {
   expect(fake.requests.some((request) => request.url.pathname.endsWith("/videos"))).toBe(false);
 });
 
-test("insight top --limit asks for that many Videos and hands back no cursor, as YouTube does not page them", async () => {
+test("insight top --count asks YouTube for that many Videos in one list, with no cursor", async () => {
   const fake = await withTop(
-    report(TOP_COLUMNS, [
-      ["vid-2", 900, 2500, 166, 12, 1, 80, 9, 5],
-      ["vid-1", 600, 1700, 170, 18, 3, 40, 6, 4],
-    ]),
-    videoTitles(["vid-1", "Chapter 1"]),
+    [
+      report(TOP_COLUMNS, [
+        ["vid-2", 900, 2500, 166, 12, 1, 80, 9, 5],
+        ["vid-1", 600, 1700, 170, 18, 3, 40, 6, 4],
+      ]),
+    ],
+    videoList({ id: "vid-1", title: "Chapter 1" }),
   );
 
   const { data, stderr } = await cli.run(
-    ["insight", "top", ...PERIOD, "--limit", "2"],
+    ["insight", "top", ...PERIOD, "--count", "2"],
     fake.options(),
   );
 
@@ -434,38 +457,48 @@ test("insight top --limit asks for that many Videos and hands back no cursor, as
     { videoId: "vid-1", title: "Chapter 1" },
   ]);
   expect(reportQueries(fake)).toEqual([expect.objectContaining({ maxResults: "2" })]);
+  expect(reportQueries(fake)[0]).not.toHaveProperty("startIndex");
   expect(stderr).not.toContain('"next"');
 });
 
-test("insight top asks Google for at most 50 Videos", async () => {
-  const fake = await withTop(report(TOP_COLUMNS, []), videoTitles());
+test("insight top --count 50 is the most yt asks for", async () => {
+  const fake = await withTop([report(TOP_COLUMNS, [])]);
 
-  await cli.run(["insight", "top", ...PERIOD, "--limit", "500"], fake.options());
-
-  expect(reportQueries(fake)).toEqual([expect.objectContaining({ maxResults: "50" })]);
-});
-
-test("any --cursor on insight top fails INSIGHT_CURSOR_INVALID before any request", async () => {
-  const fake = await withTop(videoTitles());
-  const sent = sentAfterSignIn(fake);
-
-  const { exitCode, error } = await cli.run(
-    ["insight", "top", ...PERIOD, "--cursor", "11"],
+  const { exitCode } = await cli.run(
+    ["insight", "top", ...PERIOD, "--count", "50"],
     fake.options(),
   );
 
-  expect(exitCode).toBe(2);
-  expect(error?.code).toBe("INSIGHT_CURSOR_INVALID");
-  expect(fake.requests).toHaveLength(sent);
+  expect(exitCode).toBe(0);
+  expect(reportQueries(fake)).toEqual([expect.objectContaining({ maxResults: "50" })]);
 });
+
+test.each(["0", "51", "2.5"])(
+  "insight top --count %s fails INVALID_INPUT before any request",
+  async (count) => {
+    const fake = await withTop([]);
+    const sent = sentAfterSignIn(fake);
+
+    const { exitCode, error } = await cli.run(
+      ["insight", "top", ...PERIOD, "--count", count],
+      fake.options(),
+    );
+
+    expect(exitCode).toBe(2);
+    expect(error?.code).toBe("INVALID_INPUT");
+    expect(fake.requests).toHaveLength(sent);
+  },
+);
 
 test("insight top --revenue gives each Video its revenue on a monetised Channel", async () => {
   const fake = await withTop(
-    report(
-      ["video", ...MONETARY_COLUMNS],
-      [["vid-2", 900, 2500, 166, 12, 1, 80, 9, 5, 4.2, 3.9, 2.8]],
-    ),
-    videoTitles(["vid-2", "Chapter 2"]),
+    [
+      report(
+        ["video", ...MONETARY_COLUMNS],
+        [["vid-2", 900, 2500, 166, 12, 1, 80, 9, 5, 4.2, 3.9, 2.8]],
+      ),
+    ],
+    videoList({ id: "vid-2", title: "Chapter 2" }),
   );
 
   const { data } = await cli.run(["insight", "top", ...PERIOD, "--revenue"], fake.options());
@@ -473,22 +506,20 @@ test("insight top --revenue gives each Video its revenue on a monetised Channel"
   expect(data).toMatchObject([
     {
       videoId: "vid-2",
-      revenue: { estimatedRevenue: 4.2, estimatedAdRevenue: 3.9, cpm: 2.8 },
-      revenueReason: null,
+      revenue: { status: "reported", estimatedRevenue: 4.2, estimatedAdRevenue: 3.9, cpm: 2.8 },
     },
   ]);
 });
 
-test("insight top --revenue on a Channel that is not monetised lists the Videos with revenue null", async () => {
+test("insight top --revenue on a Channel YouTube refuses revenue for lists the Videos as notMonetised", async () => {
   const fake = await withTop(
-    forbidden,
-    report(TOP_COLUMNS, [["vid-2", 900, 2500, 166, 12, 1, 80, 9, 5]]),
-    videoTitles(["vid-2", "Chapter 2"]),
+    [forbidden, report(TOP_COLUMNS, [["vid-2", 900, 2500, 166, 12, 1, 80, 9, 5]])],
+    videoList({ id: "vid-2", title: "Chapter 2" }),
   );
 
   const { data } = await cli.run(["insight", "top", ...PERIOD, "--revenue"], fake.options());
 
-  expect(data).toMatchObject([{ videoId: "vid-2", revenue: null, revenueReason: "notMonetised" }]);
+  expect(data).toMatchObject([{ videoId: "vid-2", revenue: { status: "notMonetised" } }]);
 });
 
 test("a 401 from the Analytics API refreshes the token, and the re-run sends the fresh one", async () => {
