@@ -102,6 +102,52 @@ export interface PlaylistItemFixture {
   readonly title?: string;
 }
 
+interface PlaylistItemBody {
+  readonly kind: "youtube#playlistItem";
+  readonly etag: string;
+  readonly id: string;
+  readonly snippet: {
+    readonly publishedAt: string;
+    readonly channelId: string;
+    readonly title: string;
+    readonly description: string;
+    readonly thumbnails: { readonly default: { readonly url: string } };
+    readonly channelTitle: string;
+    readonly playlistId: string;
+    readonly position: number;
+    readonly resourceId: { readonly kind: "youtube#video"; readonly videoId: string };
+    readonly videoOwnerChannelTitle: string;
+    readonly videoOwnerChannelId: string;
+  };
+  readonly contentDetails: { readonly videoId: string; readonly videoPublishedAt: string };
+}
+
+const playlistItemResource = ({
+  id,
+  playlistId,
+  position,
+  videoId,
+  title = `Video ${videoId}`,
+}: PlaylistItemFixture): PlaylistItemBody => ({
+  kind: "youtube#playlistItem",
+  etag: `etag-${id}`,
+  id,
+  snippet: {
+    publishedAt: "2026-11-02T00:00:00Z",
+    channelId: ALICE.id,
+    title,
+    description: "",
+    thumbnails: { default: { url: `https://i.ytimg.com/vi/${videoId}/default.jpg` } },
+    channelTitle: "Alice Reads",
+    playlistId,
+    position,
+    resourceId: { kind: "youtube#video", videoId },
+    videoOwnerChannelTitle: "Alice Reads",
+    videoOwnerChannelId: ALICE.id,
+  },
+  contentDetails: { videoId, videoPublishedAt: "2026-11-02T00:00:00Z" },
+});
+
 export const playlistItemList = (
   items: readonly PlaylistItemFixture[],
   { nextPageToken }: Page = {},
@@ -111,25 +157,12 @@ export const playlistItemList = (
     etag: "etag-items",
     ...(nextPageToken === undefined ? {} : { nextPageToken }),
     pageInfo: { totalResults: items.length, resultsPerPage: items.length },
-    items: items.map(({ id, playlistId, position, videoId, title = `Video ${videoId}` }) => ({
-      kind: "youtube#playlistItem",
-      etag: `etag-${id}`,
-      id,
-      snippet: {
-        publishedAt: "2026-11-02T00:00:00Z",
-        channelId: "UCalice000000000000000000",
-        title,
-        description: "",
-        channelTitle: "Alice Reads",
-        playlistId,
-        position,
-        resourceId: { kind: "youtube#video", videoId },
-        videoOwnerChannelTitle: "Alice Reads",
-        videoOwnerChannelId: "UCalice000000000000000000",
-      },
-      contentDetails: { videoId, videoPublishedAt: "2026-11-02T00:00:00Z" },
-    })),
+    items: items.map(playlistItemResource),
   },
+});
+
+export const playlistItemAnswer = (item: PlaylistItemFixture): GoogleAnswer => ({
+  body: playlistItemResource(item),
 });
 
 export const noContent: GoogleAnswer = { httpCode: 204, body: undefined };

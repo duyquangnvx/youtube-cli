@@ -28,7 +28,7 @@ export const PlaylistItem = z.object({
   videoId: z.string().describe("The Video it holds"),
   title: z.string().describe("The Video's title as YouTube lists it in the Playlist"),
 });
-type PlaylistItem = z.infer<typeof PlaylistItem>;
+export type PlaylistItem = z.infer<typeof PlaylistItem>;
 
 type PlaylistFields = Omit<Playlist, "id">;
 
@@ -44,6 +44,7 @@ const PLAYLIST_ITEMS = "/playlistItems";
 const WRITABLE_PARTS = "snippet,status";
 const READ_PARTS = "snippet,status,contentDetails";
 const PAGE_SIZE = 50;
+const VIDEO_KIND = "youtube#video";
 
 const PlaylistResource = z.object({
   id: z.string(),
@@ -61,16 +62,25 @@ type CountedPlaylistResource = z.infer<typeof CountedPlaylistResource>;
 
 const PlaylistItemResource = z.object({
   id: z.string(),
-  snippet: z.object({
-    playlistId: z.string(),
-    position: Count,
-    title: z.string(),
-    resourceId: z.object({ videoId: z.string() }),
-  }),
+  snippet: z
+    .object({
+      playlistId: z.string(),
+      position: Count,
+      title: z.string(),
+      resourceId: z.object({ videoId: z.string() }).catchall(z.json()),
+    })
+    .catchall(z.json()),
 });
 type PlaylistItemResource = z.infer<typeof PlaylistItemResource>;
 
 const Lookup = z.object({ items: z.array(CountedPlaylistResource).default([]) });
+const ItemLookup = z.object({ items: z.array(PlaylistItemResource).default([]) });
+const Refusal = z.object({ reason: z.string() });
+
+interface MissingNames {
+  readonly playlist?: string;
+  readonly item?: string;
+}
 
 const playlistOf = ({ id, snippet, status }: PlaylistResource): Playlist => ({
   id,
@@ -98,6 +108,11 @@ const playlistErrors = {
     description:
       "The Channel has no Playlist with that id: YouTube knows none, or it is another Channel's.",
   },
+  PLAYLIST_ITEM_NOT_FOUND: {
+    exit: "notFound",
+    description:
+      "YouTube knows no Playlist item with that id, or it was removed from its Playlist.",
+  },
 } satisfies ErrorCodes;
 
 export interface Playlists {
@@ -107,6 +122,14 @@ export interface Playlists {
   readonly create: (fields: PlaylistFields) => Promise<Playlist>;
   readonly replace: (id: string, edits: PlaylistEdits) => Promise<Playlist>;
   readonly remove: (id: string) => Promise<void>;
+  readonly addItem: (
+    playlistId: string,
+    videoId: string,
+    position?: number,
+  ) => Promise<PlaylistItem>;
+  readonly findItem: (id: string) => Promise<PlaylistItem>;
+  readonly moveItem: (id: string, position: number) => Promise<PlaylistItem>;
+  readonly removeItem: (id: string) => Promise<void>;
 }
 
 export const playlists = defineResource({
@@ -137,6 +160,33 @@ export const playlists = defineResource({
       }
     };
 
+    const itemNotFound = (id: string, cause?: CliError): CliError =>
+      ctx.fail(
+        "PLAYLIST_ITEM_NOT_FOUND",
+        `YouTube knows no Playlist item ${id}, or it was removed from its Playlist.`,
+        {
+          hint: "List the Playlist's items and their ids with yt playlist get <playlist>.",
+          ...(cause === undefined ? {} : { cause }),
+        },
+      );
+
+    const missing = async <T>(call: Promise<T>, names: MissingNames): Promise<T> => {
+      try {
+        return await call;
+      } catch (error) {
+        if (error instanceof CliError && error.code === "YOUTUBE_NOT_FOUND") {
+          const reason = Refusal.safeParse(error.details).data?.reason;
+          if (reason === "playlistNotFound" && names.playlist !== undefined) {
+            throw notFound(names.playlist, error);
+          }
+          if (reason === "playlistItemNotFound" && names.item !== undefined) {
+            throw itemNotFound(names.item, error);
+          }
+        }
+        throw error;
+      }
+    };
+
     const owned = async (id: string): Promise<CountedPlaylistResource> => {
       const [{ items }, channelId] = await Promise.all([
         ctx.youtube.get({ path: PLAYLISTS, query: { part: READ_PARTS, id } }, Lookup),
@@ -145,6 +195,17 @@ export const playlists = defineResource({
       const playlist = items.find((item) => item.snippet.channelId === channelId);
       if (playlist === undefined) throw notFound(id);
       return playlist;
+    };
+
+    const ownedItem = async (id: string): Promise<PlaylistItemResource> => {
+      const { items } = await missing(
+        ctx.youtube.get({ path: PLAYLIST_ITEMS, query: { part: "snippet", id } }, ItemLookup),
+        { item: id },
+      );
+      const [item] = items;
+      if (item === undefined) throw itemNotFound(id);
+      await owned(item.snippet.playlistId);
+      return item;
     };
 
     return {
@@ -202,6 +263,40 @@ export const playlists = defineResource({
       },
       remove: async (id) => {
         await orNotFound(id, ctx.youtube.delete({ path: PLAYLISTS, query: { id } }));
+      },
+      addItem: async (playlistId, videoId, position) =>
+        playlistItemOf(
+          await missing(
+            ctx.youtube.post(
+              { path: PLAYLIST_ITEMS, query: { part: "snippet" } },
+              {
+                snippet: {
+                  playlistId,
+                  resourceId: { kind: VIDEO_KIND, videoId },
+                  ...(position === undefined ? {} : { position }),
+                },
+              },
+              PlaylistItemResource,
+            ),
+            { playlist: playlistId },
+          ),
+        ),
+      findItem: async (id) => playlistItemOf(await ownedItem(id)),
+      moveItem: async (id, position) => {
+        const { snippet } = await ownedItem(id);
+        return playlistItemOf(
+          await missing(
+            ctx.youtube.put(
+              { path: PLAYLIST_ITEMS, query: { part: "snippet" } },
+              { id, snippet: { ...snippet, position } },
+              PlaylistItemResource,
+            ),
+            { item: id, playlist: snippet.playlistId },
+          ),
+        );
+      },
+      removeItem: async (id) => {
+        await missing(ctx.youtube.delete({ path: PLAYLIST_ITEMS, query: { id } }), { item: id });
       },
     };
   },
