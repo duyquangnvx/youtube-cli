@@ -1,7 +1,17 @@
 import { CliError, defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { scheduleFromYoutube, Time, UploadStatus, Video, YoutubePrivacy } from "./video.ts";
+import {
+  PUBLISH_AT_STAYS_PRIVATE,
+  publishAtStaysPrivate,
+  scheduleFromYoutube,
+  Time,
+  UploadStatus,
+  Video,
+  VideoId,
+  VideoMetadata,
+  YoutubePrivacy,
+} from "./video.ts";
 import { RESUME_INCOMPLETE, youtube, youtubeErrors, type UploadAnswer } from "./youtube.ts";
 
 const KIB = 1024;
@@ -11,56 +21,15 @@ const CHUNK_BYTES = 32 * UPLOAD_GRANULE_BYTES;
 const NOT_FOUND = 404;
 const MAX_RESUMES = 5;
 const FIRST_RESUME_WAIT_MS = 1000;
-const MAX_TITLE_LENGTH = 100;
-const MAX_DESCRIPTION_LENGTH = 5000;
 const RECEIVED_RANGE = /^bytes=0-(\d+)$/;
 const WATCH_URL = "https://www.youtube.com/watch?v=";
-
-const VideoMetadata = z.object({
-  title: z
-    .string()
-    .min(1)
-    .max(MAX_TITLE_LENGTH)
-    .describe(`The Video's title, up to ${MAX_TITLE_LENGTH} characters`),
-  description: z
-    .string()
-    .max(MAX_DESCRIPTION_LENGTH)
-    .optional()
-    .describe(`The Video's description, up to ${MAX_DESCRIPTION_LENGTH} characters`),
-  tags: z.array(z.string().min(1)).optional().describe("Tags for search"),
-  category: z
-    .string()
-    .regex(/^\d+$/)
-    .optional()
-    .describe("YouTube's video category id, such as 22 (People & Blogs) or 27 (Education)"),
-  language: z
-    .string()
-    .min(1)
-    .optional()
-    .describe("The language of the title, description and audio, as a code such as vi or en"),
-  privacy: YoutubePrivacy.default("private").describe(
-    "Who can watch the Video; private with --publish-at",
-  ),
-  publishAt: Time.optional().describe(
-    "When YouTube makes the Video public, an ISO time with its offset in the future; makes it a Scheduled Video",
-  ),
-  madeForKids: z
-    .boolean()
-    .describe(
-      "Whether the Video is made for kids, a legal declaration that also turns off personalised ads and Comments; required, --no-made-for-kids for not",
-    ),
-});
-type VideoMetadata = z.infer<typeof VideoMetadata>;
 
 export const UploadInput = z
   .object({
     file: z.string().min(1).describe("Path to the video file to upload"),
     ...VideoMetadata.shape,
   })
-  .refine((video) => video.publishAt === undefined || video.privacy === "private", {
-    path: ["privacy"],
-    message: "A Video with --publish-at stays private until then; leave --privacy out.",
-  });
+  .refine(publishAtStaysPrivate, PUBLISH_AT_STAYS_PRIVATE);
 
 const UPLOADED_FIELDS = { id: true, title: true, uploadStatus: true } as const;
 const Url = { url: z.string().describe("Where the Video plays on YouTube") };
@@ -73,7 +42,7 @@ export const UploadedVideo = z.discriminatedUnion("privacy", [
 type UploadedVideo = z.infer<typeof UploadedVideo>;
 
 const InsertedVideo = z.object({
-  id: z.string(),
+  id: VideoId,
   snippet: z.object({ title: z.string(), publishedAt: Time }),
   status: z.object({
     uploadStatus: UploadStatus,
@@ -163,7 +132,7 @@ export const upload = defineResource({
       const answer = await ctx.youtube.upload({
         method: "POST",
         to: {
-          kind: "start",
+          kind: "uploadHost",
           request: { path: "/videos", query: { uploadType: "resumable", part: "snippet,status" } },
         },
         headers: {

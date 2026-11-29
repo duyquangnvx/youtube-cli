@@ -24,6 +24,9 @@ const needsNetworkOrSignIn = [
   "insight channel",
   "insight video",
   "insight top",
+  "video update",
+  "video thumbnail set",
+  "video delete",
 ];
 const oauthClient = { YT_CLIENT_ID: "conformance-client", YT_CLIENT_SECRET: "conformance-secret" };
 

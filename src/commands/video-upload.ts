@@ -1,6 +1,7 @@
 import { defineCommand } from "@duyquangnvx/agentcli";
 
 import { upload, UploadedVideo, UploadInput } from "../upload.ts";
+import { publishTime } from "../video.ts";
 
 export const videoUpload = defineCommand({
   description:
@@ -9,12 +10,8 @@ export const videoUpload = defineCommand({
   output: UploadedVideo,
   positionals: ["file"],
   effect: "write",
-  uses: { upload },
+  uses: { upload, publishTime },
   errors: {
-    PUBLISH_AT_PAST: {
-      exit: "usage",
-      description: "--publish-at is not in the future; nothing was uploaded.",
-    },
     VIDEO_FILE_EMPTY: { exit: "usage", description: "The file holds no bytes to upload." },
   },
   examples: [
@@ -34,13 +31,7 @@ export const videoUpload = defineCommand({
     },
   ],
   plan: async ({ file: path, ...video }, ctx) => {
-    if (video.publishAt !== undefined && Date.parse(video.publishAt) <= ctx.clock.now()) {
-      throw ctx.fail(
-        "PUBLISH_AT_PAST",
-        `--publish-at ${video.publishAt} is not after now, ${new Date(ctx.clock.now()).toISOString()}.`,
-        { hint: "Give a time in the future, with its offset, such as 2026-12-01T19:00:00+07:00." },
-      );
-    }
+    ctx.publishTime.check(video.publishAt);
     const file = await ctx.openFile(path);
     if (file.size === 0) throw ctx.fail("VIDEO_FILE_EMPTY", `${path} holds no bytes.`);
     return { file, video };

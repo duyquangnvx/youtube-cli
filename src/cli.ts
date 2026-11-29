@@ -5,6 +5,7 @@ import { globalSetup } from "@duyquangnvx/agentcli/setup";
 
 import { authCommands } from "./commands/auth.ts";
 import { channelCommands } from "./commands/channel.ts";
+import { videoEditCommands } from "./commands/video-edit.ts";
 import { videoCommands } from "./commands/video.ts";
 import { playlistItemCommands } from "./commands/playlist-item.ts";
 import { playlistCommands } from "./commands/playlist.ts";
@@ -21,7 +22,7 @@ export const cli = createCli({
     auth: authCommands,
     channel: channelCommands,
     playlist: { ...playlistCommands, item: playlistItemCommands },
-    video: { ...videoCommands, upload: videoUpload },
+    video: { ...videoCommands, ...videoEditCommands, upload: videoUpload },
     insight: insightCommands,
     setup,
     update,

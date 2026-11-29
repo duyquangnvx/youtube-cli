@@ -1,4 +1,4 @@
-import { defineResource } from "@duyquangnvx/agentcli";
+import { defineResource, type FailOptions } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { channels } from "./channel.ts";
@@ -10,9 +10,12 @@ import {
   SECONDS_PER_HOUR,
   SECONDS_PER_MINUTE,
 } from "./numbers.ts";
-import { youtube } from "./youtube.ts";
+import { youtube, youtubeErrors, type JsonObject } from "./youtube.ts";
 
-export const VideoId = z.string().min(1).brand<"VideoId">();
+export const VideoId = z
+  .string()
+  .regex(/^[\w-]+$/, "A Video id holds only letters, digits, - and _")
+  .brand<"VideoId">();
 export type VideoId = z.infer<typeof VideoId>;
 
 const ISO_DURATION = /^P(?!$)(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
@@ -44,7 +47,7 @@ const ProcessingStatus = z.enum(["processing", "succeeded", "failed", "terminate
 const VIDEO_PARTS = "snippet,status,statistics,contentDetails,processingDetails";
 
 const YoutubeVideo = z.object({
-  id: z.string(),
+  id: VideoId,
   snippet: z.object({
     publishedAt: Time,
     title: z.string(),
@@ -71,6 +74,16 @@ const YoutubeVideo = z.object({
 
 type YoutubeVideo = z.infer<typeof YoutubeVideo>;
 
+const GoogleParts = z.object({
+  snippet: z.record(z.string(), z.json()),
+  status: z.record(z.string(), z.json()),
+});
+
+const WholeVideo = YoutubeVideo.and(GoogleParts);
+type WholeVideo = z.infer<typeof WholeVideo>;
+
+const UpdatedParts = YoutubeVideo.pick({ snippet: true, status: true });
+
 export const VideoPrivacy = z.enum([...YoutubePrivacy.options, "scheduled"]);
 
 const Published = {
@@ -88,7 +101,7 @@ const Scheduled = {
 };
 
 const SummaryFields = z.object({
-  id: z.string().describe("The Video id"),
+  id: VideoId.describe("The Video id"),
   title: z.string().describe("The Video's title"),
   durationSeconds: Count.describe(
     "The Video's length in seconds; 0 until YouTube has processed it",
@@ -136,9 +149,9 @@ export const VideoSummary = z.discriminatedUnion("privacy", [
 
 export type VideoSummary = z.infer<typeof VideoSummary>;
 
-type Schedule =
-  | { readonly privacy: z.infer<typeof YoutubePrivacy>; readonly publishedAt: string }
-  | { readonly privacy: "scheduled"; readonly scheduledAt: string };
+export const Schedule = z.discriminatedUnion("privacy", [z.object(Published), z.object(Scheduled)]);
+
+export type Schedule = z.infer<typeof Schedule>;
 
 type YoutubeSchedule = Pick<YoutubeVideo["status"], "privacyStatus" | "publishAt"> &
   Pick<YoutubeVideo["snippet"], "publishedAt">;
@@ -152,7 +165,7 @@ export const scheduleFromYoutube = ({
     ? { privacy: "scheduled", scheduledAt: publishAt }
     : { privacy: privacyStatus, publishedAt };
 
-const scheduleOf = (video: Video): Schedule =>
+export const scheduleOf = (video: Video): Schedule =>
   video.privacy === "scheduled"
     ? { privacy: video.privacy, scheduledAt: video.scheduledAt }
     : { privacy: video.privacy, publishedAt: video.publishedAt };
@@ -197,10 +210,10 @@ const YOUTUBE_MAX_RESULTS = 50;
 
 const YoutubePlaylistItems = z.object({
   nextPageToken: z.string().optional(),
-  items: z.array(z.object({ contentDetails: z.object({ videoId: z.string() }) })),
+  items: z.array(z.object({ contentDetails: z.object({ videoId: VideoId }) })),
 });
 
-const YoutubeVideos = z.object({ items: z.array(YoutubeVideo).default([]) });
+const YoutubeVideos = z.object({ items: z.array(WholeVideo).default([]) });
 
 interface Page {
   readonly limit: number;
@@ -216,22 +229,97 @@ interface VideoPage {
   readonly cursor: string | null;
 }
 
+export const ScheduleEdit = z.discriminatedUnion("privacy", [
+  z.object({ privacy: YoutubePrivacy }),
+  z.object({ privacy: Scheduled.privacy, scheduledAt: Time }),
+]);
+
+export type ScheduleEdit = z.infer<typeof ScheduleEdit>;
+
+export const VideoEdits = z
+  .object({
+    title: z.string(),
+    description: z.string(),
+    tags: z.array(z.string()),
+    categoryId: z.string(),
+    language: z.string(),
+    madeForKids: z.boolean(),
+    schedule: ScheduleEdit,
+  })
+  .partial();
+
+export type VideoEdits = z.infer<typeof VideoEdits>;
+
+const scheduleStatusOf = (schedule: ScheduleEdit) =>
+  schedule.privacy === "scheduled"
+    ? { privacyStatus: "private", publishAt: schedule.scheduledAt }
+    : { privacyStatus: schedule.privacy };
+
+const statusOf = (status: JsonObject, { schedule, madeForKids }: VideoEdits): JsonObject => {
+  const { publishAt: _publishAt, ...unscheduled } = status;
+  return {
+    ...(schedule === undefined ? status : { ...unscheduled, ...scheduleStatusOf(schedule) }),
+    ...(madeForKids === undefined ? {} : { selfDeclaredMadeForKids: madeForKids }),
+  };
+};
+
+const partsOf = (
+  id: string,
+  snippet: JsonObject,
+  status: JsonObject,
+  edits: VideoEdits,
+): JsonObject => ({
+  id,
+  snippet: {
+    ...snippet,
+    ...(edits.title === undefined ? {} : { title: edits.title }),
+    ...(edits.description === undefined ? {} : { description: edits.description }),
+    ...(edits.tags === undefined ? {} : { tags: edits.tags }),
+    ...(edits.categoryId === undefined ? {} : { categoryId: edits.categoryId }),
+    ...(edits.language === undefined
+      ? {}
+      : { defaultLanguage: edits.language, defaultAudioLanguage: edits.language }),
+  },
+  status: statusOf(status, edits),
+});
+
+type Lookup = FailOptions<z.ZodObject>["run"];
+
 export interface Videos {
   readonly list: (page: Page, filter: Filter) => Promise<VideoPage>;
-  readonly find: (id: string) => Promise<Video | undefined>;
+  readonly get: (id: VideoId, lookup?: Lookup) => Promise<Video>;
   readonly findMany: (ids: readonly string[]) => Promise<readonly Video[]>;
+  readonly replace: (id: VideoId, edits: VideoEdits) => Promise<Video>;
+  readonly remove: (id: VideoId) => Promise<void>;
 }
 
 export const videos = defineResource({
   uses: { youtube, channels },
+  errors: {
+    YOUTUBE_NOT_FOUND: youtubeErrors.YOUTUBE_NOT_FOUND,
+    YOUTUBE_SCHEDULE_INVALID: youtubeErrors.YOUTUBE_SCHEDULE_INVALID,
+  },
   create: (ctx): Videos => {
-    const byIds = async (ids: readonly string[]): Promise<readonly Video[]> => {
+    const wholeByIds = async (ids: readonly string[]): Promise<readonly WholeVideo[]> => {
       const { items } = await ctx.youtube.get(
         { path: "/videos", query: { part: VIDEO_PARTS, id: ids.join(",") } },
         YoutubeVideos,
       );
-      return items.map(videoOf);
+      return items;
     };
+    const wholeById = async (id: VideoId, lookup?: Lookup): Promise<WholeVideo> => {
+      const [video] = await wholeByIds([id]);
+      if (video === undefined) {
+        throw ctx.fail("YOUTUBE_NOT_FOUND", `YouTube has no Video with id ${id}.`, {
+          details: { id },
+          hint: "Check the id: the Video was deleted, or it is not this Channel's to see.",
+          ...(lookup === undefined ? {} : { run: lookup }),
+        });
+      }
+      return video;
+    };
+    const byIds = async (ids: readonly string[]): Promise<readonly Video[]> =>
+      (await wholeByIds(ids)).map(videoOf);
     return {
       list: async ({ limit, cursor }, { privacy }) => {
         const playlistId = await ctx.channels.uploadsPlaylistOfMine();
@@ -265,8 +353,105 @@ export const videos = defineResource({
           cursor: pageToken ?? null,
         };
       },
-      find: async (id) => (await byIds([id]))[0],
+      get: async (id, lookup) => videoOf(await wholeById(id, lookup)),
       findMany: async (ids) => (ids.length === 0 ? [] : byIds(ids)),
+      replace: async (id, edits) => {
+        const current = await wholeById(id);
+        const updated = await ctx.youtube.put(
+          { path: "/videos", query: { part: "snippet,status" } },
+          partsOf(current.id, current.snippet, current.status, edits),
+          UpdatedParts,
+        );
+        const { schedule } = edits;
+        if (schedule?.privacy === "scheduled" && updated.status.publishAt === undefined) {
+          throw ctx.fail(
+            "YOUTUBE_SCHEDULE_INVALID",
+            `YouTube saved Video ${id} with no publish time, so the Video was published once or YouTube ignored the schedule; the other changes were saved.`,
+            {
+              details: { id, publishAt: schedule.scheduledAt },
+              hint: "Only a private Video that has never been published can be scheduled; check it with yt video get.",
+            },
+          );
+        }
+        return videoOf({ ...current, ...updated });
+      },
+      remove: (id) => ctx.youtube.delete({ path: "/videos", query: { id } }),
     };
   },
+});
+
+const MAX_TITLE_LENGTH = 100;
+const MAX_DESCRIPTION_LENGTH = 5000;
+
+export const VideoMetadata = z.object({
+  title: z
+    .string()
+    .min(1)
+    .max(MAX_TITLE_LENGTH)
+    .describe(`The Video's title, up to ${MAX_TITLE_LENGTH} characters`),
+  description: z
+    .string()
+    .max(MAX_DESCRIPTION_LENGTH)
+    .optional()
+    .describe(`The Video's description, up to ${MAX_DESCRIPTION_LENGTH} characters`),
+  tags: z.array(z.string().min(1)).optional().describe("Tags for search"),
+  category: z
+    .string()
+    .regex(/^\d+$/)
+    .optional()
+    .describe("YouTube's video category id, such as 22 (People & Blogs) or 27 (Education)"),
+  language: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("The language of the title, description and audio, as a code such as vi or en"),
+  privacy: YoutubePrivacy.default("private").describe(
+    "Who can watch the Video; private with --publish-at",
+  ),
+  publishAt: Time.optional().describe(
+    "When YouTube makes the Video public, an ISO time with its offset in the future; makes it a Scheduled Video",
+  ),
+  madeForKids: z
+    .boolean()
+    .describe(
+      "Whether the Video is made for kids, a legal declaration that also turns off personalised ads and Comments; required, --no-made-for-kids for not",
+    ),
+});
+export type VideoMetadata = z.infer<typeof VideoMetadata>;
+
+interface PublishTimed {
+  readonly publishAt?: VideoMetadata["publishAt"];
+  readonly privacy?: VideoMetadata["privacy"] | undefined;
+}
+
+export const publishAtStaysPrivate = ({ publishAt, privacy }: PublishTimed): boolean =>
+  publishAt === undefined || (privacy ?? "private") === "private";
+
+export const PUBLISH_AT_STAYS_PRIVATE = {
+  path: ["privacy"],
+  message: "A Video with --publish-at stays private until then; leave --privacy out",
+};
+
+export interface PublishTime {
+  readonly check: (publishAt: string | undefined) => void;
+}
+
+export const publishTime = defineResource({
+  errors: {
+    PUBLISH_AT_PAST: {
+      exit: "usage",
+      description: "--publish-at is not in the future; nothing was sent to YouTube.",
+    },
+  },
+  create: (ctx): PublishTime => ({
+    check: (publishAt) => {
+      const now = ctx.clock.now();
+      if (publishAt === undefined || Date.parse(publishAt) > now) return;
+      throw ctx.fail(
+        "PUBLISH_AT_PAST",
+        `--publish-at ${publishAt} is not after now, ${new Date(now).toISOString()}.`,
+        { hint: "Give a time in the future, with its offset, such as 2026-12-01T19:00:00+07:00." },
+      );
+    },
+  }),
 });

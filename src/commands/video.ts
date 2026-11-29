@@ -2,7 +2,7 @@ import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { clockOf, counted } from "../numbers.ts";
-import { Video, VideoPrivacy, videos, VideoSummary } from "../video.ts";
+import { Video, VideoId, VideoPrivacy, videos, VideoSummary } from "../video.ts";
 
 const DEFAULT_LIMIT = 50;
 
@@ -11,7 +11,7 @@ const whenOf = (video: Video | VideoSummary): string =>
     ? `scheduled for ${video.scheduledAt}`
     : `published ${video.publishedAt}`;
 
-const list = defineCommand({
+export const list = defineCommand({
   description:
     "List a Channel's Videos, newest upload first, with id, title, privacy, publish or scheduled time, duration and views.",
   input: z.object({
@@ -54,26 +54,13 @@ const get = defineCommand({
   description:
     "Show a Video's full metadata: title, description, tags, category, language, privacy, schedule, made-for-kids, statistics and processing status.",
   input: z.object({
-    id: z
-      .string()
-      .regex(/^[\w-]+$/, "A Video id holds only letters, digits, - and _")
-      .describe("The Video id, from yt video list"),
+    id: VideoId.describe("The Video id, from yt video list"),
   }),
   output: Video,
   positionals: ["id"],
   uses: { videos },
   examples: [{ input: { id: "9t4duGG15pE" } }],
-  run: async ({ id }, ctx) => {
-    const video = await ctx.videos.find(id);
-    if (video === undefined) {
-      throw ctx.fail("YOUTUBE_NOT_FOUND", `YouTube has no Video with id ${id}.`, {
-        details: { id },
-        hint: "Check the id: the Video was deleted, or it is not this Channel's to see.",
-        run: { command: list, input: {} },
-      });
-    }
-    return video;
-  },
+  run: ({ id }, ctx) => ctx.videos.get(id, { command: list, input: {} }),
   render: (video) =>
     [
       `${video.title} (${video.id})`,
