@@ -14,5 +14,9 @@
   | 2    | usage              | Fix the call: the message names the flag or the value.                                                                                    |
   | 3    | not found          | The id or `--account` is wrong, or the object was deleted. List again.                                                                    |
   | 4    | retryable          | YouTube is rate limiting, out of quota or briefly unavailable. Wait until `details.retryAt` when it is set, then run the same call again. |
-  | 5    | auth or permission | Tell the user the login command the hint names.                                                                                           |
+  | 5    | auth or permission | Sign the Channel in again ([sign-in.md](sign-in.md)), or tell the user which permission the message names.                                |
   | 1    | failure            | Report the message. When YouTube refused the call, `details` holds its reason.                                                            |
+
+## Tasks
+
+- [sign-in.md](sign-in.md): sign a Channel in, list the signed-in Channels, name one with `--account`, and sign one out.
