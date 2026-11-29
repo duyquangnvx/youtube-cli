@@ -126,7 +126,7 @@ test("two Channels signed in both show in auth status, and signing one in again 
   });
 });
 
-test("logout --account by handle revokes that Channel's refresh token at Google and forgets only it", async () => {
+test("logout --account by a handle in another case revokes that Channel's refresh token at Google and forgets only it", async () => {
   const fake = await startGoogle({
     [`POST ${TOKEN}`]: [
       tokenAnswer({ accessToken: "ya29.a1", refreshToken: "1//r1" }),
@@ -140,7 +140,7 @@ test("logout --account by handle revokes that Channel's refresh token at Google 
   await signIn(cli, { ...fake.options(), redirect: approve });
 
   const { exitCode, data } = await cli.run(
-    ["auth", "logout", "--account", ALICE.handle],
+    ["auth", "logout", "--account", "@ALICE"],
     fake.options(),
   );
 

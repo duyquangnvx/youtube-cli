@@ -9,13 +9,13 @@
 - Piped, a success prints JSON on stdout. Under `2>&1` the last stderr line comes first, so keep stdout and stderr apart when you parse.
 - A failure prints nothing on stdout. The last stderr line is the Error Line, `{"error":{"code","message","hint","details","retryable"}}`. Do what its `hint` says. The exit code gives its class:
 
-  | Exit | Class      | What to do                                                                                                                                                              |
-  | ---- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | 2    | usage      | Fix the call: the message names the flag or the value. `ACCOUNT_REQUIRED` lists the signed-in Channels to pick from.                                                    |
-  | 3    | not found  | The id is wrong, or the object was deleted or is not the Channel's to see. List again.                                                                                  |
-  | 4    | retryable  | YouTube is rate limiting, out of quota or briefly unavailable. Wait until `details.retryAt` when it is set, then run the same call again.                               |
-  | 5    | permission | The Channel is not signed in under that name, its sign-in is gone ([sign-in.md](sign-in.md)), or YouTube does not let it do this: tell the user what the message names. |
-  | 1    | failure    | Report the message. When YouTube refused the call, `details` holds its reason.                                                                                          |
+  | Exit | Class      | What to do                                                                                                                                              |
+  | ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | 2    | usage      | Fix the call: the message names the flag or the value. `ACCOUNT_REQUIRED` and `ACCOUNT_NOT_FOUND` list the signed-in Channels to pick from.             |
+  | 3    | not found  | The id is wrong, or the object was deleted or is not the Channel's to see. List again.                                                                  |
+  | 4    | retryable  | YouTube is rate limiting, out of quota or briefly unavailable. Wait until `details.retryAt` when it is set, then run the same call again.               |
+  | 5    | permission | The Channel is not signed in, its sign-in is gone ([sign-in.md](sign-in.md)), or YouTube does not let it do this: tell the user what the message names. |
+  | 1    | failure    | Report the message. When YouTube refused the call, `details` holds its reason.                                                                          |
 
 ## When YouTube refuses a call
 
