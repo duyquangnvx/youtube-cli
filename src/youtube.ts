@@ -121,6 +121,7 @@ const CODE_OF_REASON: ReadonlyMap<string, RefusalCode> = new Map([
   ["manualSortRequired", "YOUTUBE_INVALID_VALUE"],
   ["invalidRating", "YOUTUBE_INVALID_VALUE"],
   ["forbiddenPrivacySetting", "YOUTUBE_INVALID_VALUE"],
+  ["invalidImage", "YOUTUBE_INVALID_VALUE"],
   ["invalidPublishAt", "YOUTUBE_SCHEDULE_INVALID"],
   ["rateLimitExceeded", "RATE_LIMITED"],
   ["userRateLimitExceeded", "RATE_LIMITED"],

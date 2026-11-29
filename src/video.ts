@@ -10,9 +10,12 @@ import {
   SECONDS_PER_HOUR,
   SECONDS_PER_MINUTE,
 } from "./numbers.ts";
-import { youtube } from "./youtube.ts";
+import { youtube, youtubeErrors, type JsonObject } from "./youtube.ts";
 
-export const VideoId = z.string().min(1).brand<"VideoId">();
+export const VideoId = z
+  .string()
+  .regex(/^[\w-]+$/, "A Video id holds only letters, digits, - and _")
+  .brand<"VideoId">();
 export type VideoId = z.infer<typeof VideoId>;
 
 const ISO_DURATION = /^P(?!$)(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
@@ -70,6 +73,17 @@ const YoutubeVideo = z.object({
 });
 
 type YoutubeVideo = z.infer<typeof YoutubeVideo>;
+
+const GoogleParts = z.object({
+  snippet: z.record(z.string(), z.json()),
+  status: z.record(z.string(), z.json()),
+});
+
+const WholeVideo = YoutubeVideo.and(GoogleParts);
+type WholeVideo = z.infer<typeof WholeVideo>;
+
+const UpdatedParts = YoutubeVideo.pick({ snippet: true, status: true });
+
 
 export const VideoPrivacy = z.enum([...YoutubePrivacy.options, "scheduled"]);
 
@@ -200,7 +214,7 @@ const YoutubePlaylistItems = z.object({
   items: z.array(z.object({ contentDetails: z.object({ videoId: z.string() }) })),
 });
 
-const YoutubeVideos = z.object({ items: z.array(YoutubeVideo).default([]) });
+const YoutubeVideos = z.object({ items: z.array(WholeVideo).default([]) });
 
 interface Page {
   readonly limit: number;
@@ -216,22 +230,72 @@ interface VideoPage {
   readonly cursor: string | null;
 }
 
+export type ScheduleEdit =
+  | { readonly privacy: z.infer<typeof YoutubePrivacy> }
+  | { readonly privacy: "scheduled"; readonly scheduledAt: string };
+
+export interface VideoEdits {
+  readonly title?: string | undefined;
+  readonly description?: string | undefined;
+  readonly tags?: readonly string[] | undefined;
+  readonly categoryId?: string | undefined;
+  readonly language?: string | undefined;
+  readonly madeForKids?: boolean | undefined;
+  readonly schedule?: ScheduleEdit | undefined;
+}
+
+const scheduleStatusOf = (schedule: ScheduleEdit) =>
+  schedule.privacy === "scheduled"
+    ? { privacyStatus: "private", publishAt: schedule.scheduledAt }
+    : { privacyStatus: schedule.privacy };
+
+const statusOf = (status: JsonObject, { schedule, madeForKids }: VideoEdits): JsonObject => {
+  const { publishAt: _publishAt, ...unscheduled } = status;
+  return {
+    ...(schedule === undefined ? status : { ...unscheduled, ...scheduleStatusOf(schedule) }),
+    ...(madeForKids === undefined ? {} : { selfDeclaredMadeForKids: madeForKids }),
+  };
+};
+
+const partsOf = (
+  id: string,
+  snippet: JsonObject,
+  status: JsonObject,
+  edits: VideoEdits,
+): JsonObject => ({
+  id,
+  snippet: {
+    ...snippet,
+    ...(edits.title === undefined ? {} : { title: edits.title }),
+    ...(edits.description === undefined ? {} : { description: edits.description }),
+    ...(edits.tags === undefined ? {} : { tags: [...edits.tags] }),
+    ...(edits.categoryId === undefined ? {} : { categoryId: edits.categoryId }),
+    ...(edits.language === undefined ? {} : { defaultLanguage: edits.language }),
+  },
+  status: statusOf(status, edits),
+});
+
 export interface Videos {
   readonly list: (page: Page, filter: Filter) => Promise<VideoPage>;
   readonly find: (id: string) => Promise<Video | undefined>;
   readonly findMany: (ids: readonly string[]) => Promise<readonly Video[]>;
+  readonly replace: (id: string, edits: VideoEdits) => Promise<Video>;
+  readonly remove: (id: string) => Promise<void>;
 }
 
 export const videos = defineResource({
   uses: { youtube, channels },
+  errors: { YOUTUBE_NOT_FOUND: youtubeErrors.YOUTUBE_NOT_FOUND },
   create: (ctx): Videos => {
-    const byIds = async (ids: readonly string[]): Promise<readonly Video[]> => {
+    const wholeByIds = async (ids: readonly string[]): Promise<readonly WholeVideo[]> => {
       const { items } = await ctx.youtube.get(
         { path: "/videos", query: { part: VIDEO_PARTS, id: ids.join(",") } },
         YoutubeVideos,
       );
-      return items.map(videoOf);
+      return items;
     };
+    const byIds = async (ids: readonly string[]): Promise<readonly Video[]> =>
+      (await wholeByIds(ids)).map(videoOf);
     return {
       list: async ({ limit, cursor }, { privacy }) => {
         const playlistId = await ctx.channels.uploadsPlaylistOfMine();
@@ -267,6 +331,20 @@ export const videos = defineResource({
       },
       find: async (id) => (await byIds([id]))[0],
       findMany: async (ids) => (ids.length === 0 ? [] : byIds(ids)),
+      replace: async (id, edits) => {
+        const [current] = await wholeByIds([id]);
+        if (current === undefined)
+          throw ctx.fail("YOUTUBE_NOT_FOUND", `YouTube has no Video with id ${id}.`, {
+            details: { id },
+          });
+        const updated = await ctx.youtube.put(
+          { path: "/videos", query: { part: "snippet,status" } },
+          partsOf(current.id, current.snippet, current.status, edits),
+          UpdatedParts,
+        );
+        return videoOf({ ...current, ...updated });
+      },
+      remove: (id) => ctx.youtube.delete({ path: "/videos", query: { id } }),
     };
   },
 });

@@ -2,7 +2,7 @@ import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { clockOf, counted } from "../numbers.ts";
-import { Video, VideoPrivacy, videos, VideoSummary } from "../video.ts";
+import { Video, VideoId, VideoPrivacy, videos, VideoSummary } from "../video.ts";
 
 const DEFAULT_LIMIT = 50;
 
@@ -54,10 +54,7 @@ const get = defineCommand({
   description:
     "Show a Video's full metadata: title, description, tags, category, language, privacy, schedule, made-for-kids, statistics and processing status.",
   input: z.object({
-    id: z
-      .string()
-      .regex(/^[\w-]+$/, "A Video id holds only letters, digits, - and _")
-      .describe("The Video id, from yt video list"),
+    id: VideoId.describe("The Video id, from yt video list"),
   }),
   output: Video,
   positionals: ["id"],
