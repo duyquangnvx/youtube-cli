@@ -6,7 +6,14 @@ import { expect, test } from "vitest";
 const CONFORMANCE_TIMEOUT_MS = 120_000;
 const bin = fileURLToPath(new URL("main.ts", import.meta.url));
 const testkitNeedsPosixSignals = process.platform === "win32";
-const needsNetworkOrSignIn = ["setup", "update", "auth logout", "channel get"];
+const needsNetworkOrSignIn = [
+  "setup",
+  "update",
+  "auth logout",
+  "channel get",
+  "video list",
+  "video get",
+];
 const oauthClient = { YT_CLIENT_ID: "conformance-client", YT_CLIENT_SECRET: "conformance-secret" };
 
 test.skipIf(testkitNeedsPosixSignals)(

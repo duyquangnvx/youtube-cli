@@ -5,6 +5,7 @@ import { globalSetup } from "@duyquangnvx/agentcli/setup";
 
 import { authCommands } from "./commands/auth.ts";
 import { channelCommands } from "./commands/channel.ts";
+import { videoCommands } from "./commands/video.ts";
 
 const { setup, update } = globalSetup();
 
@@ -12,5 +13,5 @@ export const cli = createCli({
   name: "yt",
   description: "Manage the user's YouTube Channels through the YouTube Data and Analytics APIs.",
   packageDir: fileURLToPath(new URL("..", import.meta.url)),
-  commands: { auth: authCommands, channel: channelCommands, setup, update },
+  commands: { auth: authCommands, channel: channelCommands, video: videoCommands, setup, update },
 });
