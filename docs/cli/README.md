@@ -9,13 +9,30 @@
 - Piped, a success prints JSON on stdout. Under `2>&1` the last stderr line comes first, so keep stdout and stderr apart when you parse.
 - A failure prints nothing on stdout. The last stderr line is the Error Line, `{"error":{"code","message","hint","details","retryable"}}`. Do what its `hint` says. The exit code gives its class:
 
-  | Exit | Class              | What to do                                                                                                                                |
-  | ---- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-  | 2    | usage              | Fix the call: the message names the flag or the value.                                                                                    |
-  | 3    | not found          | The id or `--account` is wrong, or the object was deleted. List again.                                                                    |
-  | 4    | retryable          | YouTube is rate limiting, out of quota or briefly unavailable. Wait until `details.retryAt` when it is set, then run the same call again. |
-  | 5    | auth or permission | Sign the Channel in again ([sign-in.md](sign-in.md)), or tell the user which permission the message names.                                |
-  | 1    | failure            | Report the message. When YouTube refused the call, `details` holds its reason.                                                            |
+  | Exit | Class      | What to do                                                                                                                                                              |
+  | ---- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | 2    | usage      | Fix the call: the message names the flag or the value. `ACCOUNT_REQUIRED` lists the signed-in Channels to pick from.                                                    |
+  | 3    | not found  | The id is wrong, or the object was deleted or is not the Channel's to see. List again.                                                                                  |
+  | 4    | retryable  | YouTube is rate limiting, out of quota or briefly unavailable. Wait until `details.retryAt` when it is set, then run the same call again.                               |
+  | 5    | permission | The Channel is not signed in under that name, its sign-in is gone ([sign-in.md](sign-in.md)), or YouTube does not let it do this: tell the user what the message names. |
+  | 1    | failure    | Report the message. When YouTube refused the call, `details` holds its reason.                                                                                          |
+
+## When YouTube refuses a call
+
+`details` holds YouTube's HTTP code as `httpCode` and Google's reason as `reason`, and the message quotes what Google said.
+
+| Code                       | Exit | What it means and what to do                                                                                                                                                                                                                                       |
+| -------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `YOUTUBE_NOT_FOUND`        | 3    | No such Channel, Video, Playlist, Comment or other object, or the Channel cannot see it. Check the id, list again.                                                                                                                                                 |
+| `YOUTUBE_FORBIDDEN`        | 5    | YouTube does not let this Channel do it, as when the Video's comments are off or the Channel or its Google identity is closed or suspended. Tell the user; logging in again does not change it.                                                                    |
+| `YOUTUBE_SCOPE_MISSING`    | 5    | The Channel's sign-in lacks a permission the call needs (`insufficientPermissions`), as when a box was unticked at Google's consent. Ask the user to log the Channel in again and allow every permission ([sign-in.md](sign-in.md)), then run the same call again. |
+| `YOUTUBE_INVALID_VALUE`    | 2    | YouTube rejected a value the call passed, such as a title, tags, a category, a position in a Playlist, a privacy setting, or a language or region code. Fix the value the message names.                                                                           |
+| `YOUTUBE_SCHEDULE_INVALID` | 2    | YouTube cannot apply the publish time (`invalidPublishAt`). A schedule needs a time in the future, on a private Video that has never been published.                                                                                                               |
+| `QUOTA_EXCEEDED`           | 4    | The day's YouTube quota of `yt`'s OAuth client is spent, for every Channel. It resets at midnight Pacific Time, which `details.retryAt` holds: tell the user, and run the same call again after it. Do not retry before.                                           |
+| `RATE_LIMITED`             | 4    | YouTube is turning calls away for coming too fast (`rateLimitExceeded`, `userRateLimitExceeded`). Wait, then run the same call again; send calls one at a time.                                                                                                    |
+| `UNAVAILABLE`              | 4    | YouTube could not be reached or is briefly down. Run the same call again, after `details.retryAt` when it is set.                                                                                                                                                  |
+| `YOUTUBE_REFUSED`          | 1    | A refusal `yt` does not map. Report the message and `details.reason`.                                                                                                                                                                                              |
+| `YOUTUBE_INVALID`          | 1    | YouTube answered with a body `yt` cannot read. Report the message.                                                                                                                                                                                                 |
 
 ## Tasks
 

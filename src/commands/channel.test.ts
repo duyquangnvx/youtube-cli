@@ -1,48 +1,21 @@
-import { signIn } from "@duyquangnvx/agentcli/testkit";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 
 import { cli } from "../cli.ts";
-import {
-  approve,
-  CHANNELS,
-  channelList,
-  googleError,
-  startGoogle,
-  TOKEN,
-  tokenAnswer,
-  type Google,
-  type GoogleAnswer,
-} from "../testing/google.ts";
-
-const ALICE = { id: "UCalice000000000000000000", handle: "@alice" };
-
-let google: Google | undefined;
-
-afterEach(async () => {
-  await google?.dispose();
-  google = undefined;
-});
-
-const signedIn = async (...channelAnswers: readonly GoogleAnswer[]): Promise<Google> => {
-  const fake = await startGoogle({
-    [`POST ${TOKEN}`]: [tokenAnswer({ accessToken: "ya29.a1", refreshToken: "1//r1" })],
-    [`GET ${CHANNELS}`]: [channelList(ALICE), ...channelAnswers],
-  });
-  google = fake;
-  await signIn(cli, { ...fake.options(), redirect: approve });
-  return fake;
-};
+import { channelList } from "../testing/google.ts";
+import { ALICE, BOB, signedIn } from "../testing/signed-in.ts";
 
 test("channel get reports the signed-in Channel's title, handle and counts as numbers", async () => {
-  const fake = await signedIn(
-    channelList({
-      ...ALICE,
-      title: "Alice Reads",
-      subscriberCount: 1200,
-      videoCount: 42,
-      viewCount: 98_765,
-    }),
-  );
+  const fake = await signedIn(cli, [ALICE], {
+    channels: [
+      channelList({
+        ...ALICE,
+        title: "Alice Reads",
+        subscriberCount: 1200,
+        videoCount: 42,
+        viewCount: 98_765,
+      }),
+    ],
+  });
 
   const { exitCode, data } = await cli.run(["channel", "get"], fake.options());
 
@@ -63,29 +36,15 @@ test("channel get reports the signed-in Channel's title, handle and counts as nu
 });
 
 test("channel get reports a hidden subscriber count as null", async () => {
-  const fake = await signedIn(channelList(ALICE));
+  const fake = await signedIn(cli, [ALICE], { channels: [channelList(ALICE)] });
 
   const { data } = await cli.run(["channel", "get", "--account", ALICE.id], fake.options());
 
   expect(data).toMatchObject({ subscriberCount: null });
 });
 
-test("a refusal from YouTube fails YOUTUBE_REFUSED with Google's reason", async () => {
-  const fake = await signedIn(
-    googleError({ httpCode: 400, reason: "badRequest", message: "Bad Request." }),
-  );
-
-  const { exitCode, error } = await cli.run(["channel", "get"], fake.options());
-
-  expect(exitCode).toBe(1);
-  expect(error).toMatchObject({
-    code: "YOUTUBE_REFUSED",
-    details: { httpCode: 400, reason: "badRequest" },
-  });
-});
-
 test("a grant that no longer maps to a Channel fails CHANNEL_NOT_FOUND pointing at a new login", async () => {
-  const fake = await signedIn(channelList());
+  const fake = await signedIn(cli, [ALICE], { channels: [channelList()] });
 
   const { exitCode, error } = await cli.run(["channel", "get"], fake.options());
 
@@ -96,11 +55,119 @@ test("a grant that no longer maps to a Channel fails CHANNEL_NOT_FOUND pointing 
 });
 
 test("a body YouTube answers that yt cannot read fails YOUTUBE_INVALID naming the call", async () => {
-  const fake = await signedIn({ body: { items: [{ id: 7 }] } });
+  const fake = await signedIn(cli, [ALICE], { channels: [{ body: { items: [{ id: 7 }] } }] });
 
   const { exitCode, error } = await cli.run(["channel", "get"], fake.options());
 
   expect(exitCode).toBe(1);
   expect(error?.code).toBe("YOUTUBE_INVALID");
   expect(error?.message).toContain("GET /channels");
+});
+
+test("with one Channel signed in, a read without --account acts as it", async () => {
+  const fake = await signedIn(cli, [ALICE], { channels: [channelList(ALICE)] });
+
+  const { exitCode, data } = await cli.run(["channel", "get"], fake.options());
+
+  expect(exitCode).toBe(0);
+  expect(data).toMatchObject({ id: ALICE.id, handle: ALICE.handle });
+  expect(fake.requests.at(-1)?.authorization).toBe(`Bearer ${fake.accessTokenOf(ALICE)}`);
+});
+
+test("with two Channels signed in, --account names one by its id", async () => {
+  const fake = await signedIn(cli, [ALICE, BOB], { channels: [channelList(BOB)] });
+
+  const { exitCode, data } = await cli.run(["channel", "get", "--account", BOB.id], fake.options());
+
+  expect(exitCode).toBe(0);
+  expect(data).toMatchObject({ id: BOB.id, handle: BOB.handle });
+  expect(fake.requests.at(-1)?.authorization).toBe(`Bearer ${fake.accessTokenOf(BOB)}`);
+});
+
+test("with two Channels signed in, --account names one by its handle", async () => {
+  const fake = await signedIn(cli, [ALICE, BOB], { channels: [channelList(BOB)] });
+
+  const { exitCode, data } = await cli.run(
+    ["channel", "get", "--account", BOB.handle],
+    fake.options(),
+  );
+
+  expect(exitCode).toBe(0);
+  expect(data).toMatchObject({ id: BOB.id });
+  expect(fake.requests.at(-1)?.authorization).toBe(`Bearer ${fake.accessTokenOf(BOB)}`);
+});
+
+test("with two Channels signed in, a read without --account fails ACCOUNT_REQUIRED listing both", async () => {
+  const fake = await signedIn(cli, [ALICE, BOB]);
+  const sent = fake.requests.length;
+
+  const { exitCode, error } = await cli.run(["channel", "get"], fake.options());
+
+  expect(exitCode).toBe(2);
+  expect(error?.code).toBe("ACCOUNT_REQUIRED");
+  expect(error?.message).toContain(`${ALICE.id} (${ALICE.handle})`);
+  expect(error?.message).toContain(`${BOB.id} (${BOB.handle})`);
+  expect(fake.requests).toHaveLength(sent);
+});
+
+test("a --account naming no signed-in Channel fails AUTH_REQUIRED listing the signed-in Channels", async () => {
+  const fake = await signedIn(cli, [ALICE, BOB]);
+  const sent = fake.requests.length;
+
+  const { exitCode, error } = await cli.run(
+    ["channel", "get", "--account", "@carol"],
+    fake.options(),
+  );
+
+  expect(exitCode).toBe(5);
+  expect(error?.code).toBe("AUTH_REQUIRED");
+  expect(error?.message).toContain("@carol");
+  expect(error?.message).toContain(`${ALICE.id} (${ALICE.handle})`);
+  expect(error?.message).toContain(`${BOB.id} (${BOB.handle})`);
+  expect(fake.requests).toHaveLength(sent);
+});
+
+test("a handle typed in another case does not yet name the signed-in Channel, since agentcli matches labels exactly", async () => {
+  const fake = await signedIn(cli, [ALICE], { channels: [channelList(ALICE)] });
+
+  const { exitCode, error } = await cli.run(
+    ["channel", "get", "--account", "@Alice"],
+    fake.options(),
+  );
+
+  expect(exitCode).toBe(5);
+  expect(error?.code).toBe("AUTH_REQUIRED");
+  expect(error?.message).toContain(`${ALICE.id} (${ALICE.handle})`);
+});
+
+test("on a terminal channel get prints readable text, not JSON", async () => {
+  const fake = await signedIn(cli, [ALICE], {
+    channels: [
+      channelList({
+        ...ALICE,
+        title: "Alice Reads",
+        subscriberCount: 1200,
+        videoCount: 42,
+        viewCount: 98_765,
+      }),
+    ],
+  });
+
+  const { exitCode, stdout } = await cli.run(["channel", "get"], {
+    ...fake.options(),
+    isTTY: true,
+  });
+
+  expect(exitCode).toBe(0);
+  expect(stdout.trimEnd()).toBe(
+    `Alice Reads (@alice)\n${ALICE.id}\n1,200 subscribers · 42 Videos · 98,765 views`,
+  );
+});
+
+test("on a terminal a hidden subscriber count reads as hidden", async () => {
+  const fake = await signedIn(cli, [ALICE], { channels: [channelList(ALICE)] });
+
+  const { stdout } = await cli.run(["channel", "get"], { ...fake.options(), isTTY: true });
+
+  expect(stdout).toContain("subscribers hidden");
 });

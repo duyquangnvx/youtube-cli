@@ -19,16 +19,26 @@ export const jsonOf = async (response: Response): Promise<Json> => {
   }
 };
 
-const GoogleReason = z.object({
-  error: z.object({ errors: z.array(z.object({ reason: z.string() })).min(1) }),
+const GoogleError = z.object({
+  error: z.object({
+    message: z.string().optional(),
+    errors: z.array(z.object({ reason: z.string() })).min(1),
+  }),
 });
 
-export interface RefusalDetails {
-  readonly [field: string]: string | number;
-  readonly httpCode: number;
+type RefusalDetails = { readonly httpCode: number; readonly reason?: string };
+
+export interface Refusal {
+  readonly details: RefusalDetails;
+  readonly answer: string;
 }
 
-export const refusalDetails = (httpCode: number, body: unknown): RefusalDetails => {
-  const reason = GoogleReason.safeParse(body).data?.error.errors[0]?.reason;
-  return { httpCode, ...(reason === undefined ? {} : { reason }) };
+export const refusalOf = (httpCode: number, body: unknown): Refusal => {
+  const error = GoogleError.safeParse(body).data?.error;
+  const reason = error?.errors[0]?.reason;
+  const googleSays = [reason, error?.message].filter((part) => part !== undefined).join(": ");
+  return {
+    details: { httpCode, ...(reason === undefined ? {} : { reason }) },
+    answer: googleSays === "" ? `${httpCode}.` : `${httpCode} ${googleSays}`,
+  };
 };

@@ -34,6 +34,8 @@ const Channel = z.object({
   viewCount: Count.describe("Total views of the Channel's Videos"),
 });
 
+const counted = (count: number, noun: string): string => `${count.toLocaleString("en-US")} ${noun}`;
+
 const get = defineCommand({
   description: "Show a Channel's title, handle, subscriber count, Video count and total views.",
   input: z.object({}),
@@ -71,6 +73,18 @@ const get = defineCommand({
       viewCount: channel.statistics.viewCount,
     };
   },
+  render: (channel) =>
+    [
+      `${channel.title} (${channel.handle})`,
+      channel.id,
+      [
+        channel.subscriberCount === null
+          ? "subscribers hidden"
+          : counted(channel.subscriberCount, "subscribers"),
+        counted(channel.videoCount, "Videos"),
+        counted(channel.viewCount, "views"),
+      ].join(" · "),
+    ].join("\n"),
 });
 
 export const channelCommands = { get };
