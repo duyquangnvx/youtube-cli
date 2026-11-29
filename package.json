@@ -1,6 +1,6 @@
 {
   "name": "@duyquangnvx/youtube-cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "yt: a CLI an agent uses to manage the user's YouTube Channels through the YouTube Data and Analytics APIs.",
   "license": "MIT",
   "repository": {
