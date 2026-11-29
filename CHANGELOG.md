@@ -6,7 +6,7 @@ What changed in each release of `@duyquangnvx/youtube-cli`, newest first. Each c
 
 ### Fixed
 
-- `docs/cli/sign-in.md` no longer says a sign-in expires 7 days after login: `yt`'s OAuth client is now in production, so refresh tokens last until revoked.
+- `docs/cli/sign-in.md` no longer says every sign-in expires 7 days after login: Google applies that expiry only to an OAuth client in Testing.
 
 ## v0.1.0 (2026-11-29)
 
