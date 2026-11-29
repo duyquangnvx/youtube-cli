@@ -56,7 +56,7 @@ const YoutubeVideo = z.object({
     uploadStatus: UploadStatus,
     privacyStatus: YoutubePrivacy,
     publishAt: Time.optional(),
-    madeForKids: z.boolean(),
+    madeForKids: z.boolean().optional(),
   }),
   statistics: z.object({
     viewCount: CountString,
@@ -105,7 +105,10 @@ const VideoFields = SummaryFields.extend({
     .string()
     .nullable()
     .describe("The language spoken in the Video, as a BCP-47 code; null when unset"),
-  madeForKids: z.boolean().describe("Whether the Video is made for kids"),
+  madeForKids: z
+    .boolean()
+    .nullable()
+    .describe("Whether YouTube treats the Video as made for kids; null until it has decided"),
   likeCount: Count.nullable().describe("Likes; null when the Channel hides them"),
   commentCount: Count.nullable().describe("Comments; null when comments are off"),
   uploadStatus: UploadStatus.describe(
@@ -175,7 +178,7 @@ const videoOf = ({
     categoryId: snippet.categoryId,
     language: snippet.defaultLanguage ?? null,
     audioLanguage: snippet.defaultAudioLanguage ?? null,
-    madeForKids: status.madeForKids,
+    madeForKids: status.madeForKids ?? null,
     durationSeconds: contentDetails.duration,
     viewCount: statistics.viewCount,
     likeCount: statistics.likeCount ?? null,

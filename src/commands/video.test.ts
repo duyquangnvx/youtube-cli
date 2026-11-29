@@ -337,6 +337,15 @@ test("video get reports unset languages, hidden likes and comments that are off 
   });
 });
 
+test("video get of a Video YouTube has not yet judged made for kids or not reports madeForKids as null", async () => {
+  const fake = await getting(videoList({ id: "vidFresh001", madeForKids: "unset" }));
+
+  const { exitCode, data } = await cli.run(["video", "get", "vidFresh001"], fake.options());
+
+  expect(exitCode).toBe(0);
+  expect(data).toMatchObject({ madeForKids: null });
+});
+
 test.each([
   ["PT45S", 45],
   ["PT4M13S", 253],

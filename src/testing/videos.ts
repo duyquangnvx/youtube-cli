@@ -31,7 +31,7 @@ export interface VideoFixture {
   readonly publishAt?: string;
   readonly publishedAt?: string;
   readonly duration?: string;
-  readonly madeForKids?: boolean;
+  readonly madeForKids?: boolean | "unset";
   readonly viewCount?: number;
   readonly likeCount?: number;
   readonly commentCount?: number;
@@ -82,7 +82,7 @@ export const videoList = (...videos: readonly VideoFixture[]): GoogleAnswer => (
         ...(video.publishAt === undefined ? {} : { publishAt: video.publishAt }),
         license: "youtube",
         embeddable: true,
-        madeForKids: video.madeForKids ?? false,
+        ...(video.madeForKids === "unset" ? {} : { madeForKids: video.madeForKids ?? false }),
       },
       statistics: {
         viewCount: String(video.viewCount ?? 0),

@@ -45,6 +45,11 @@ const list = defineCommand({
       .join("\n"),
 });
 
+const audienceOf = (madeForKids: boolean | null): string => {
+  if (madeForKids === null) return "made for kids not yet decided";
+  return madeForKids ? "made for kids" : "not made for kids";
+};
+
 const get = defineCommand({
   description:
     "Show a Video's full metadata: title, description, tags, category, language, privacy, schedule, made-for-kids, statistics and processing status.",
@@ -76,7 +81,7 @@ const get = defineCommand({
         video.privacy,
         whenOf(video),
         clockOf(video.durationSeconds),
-        video.madeForKids ? "made for kids" : "not made for kids",
+        audienceOf(video.madeForKids),
       ].join(" · "),
       [
         counted(video.viewCount, "views"),
