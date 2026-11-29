@@ -13,7 +13,14 @@ afterEach(async () => {
 
 test("an answered route replies with Google's error shape and records the request", async () => {
   const fake = await startGoogle({
-    [`GET ${CHANNELS}`]: [googleError(403, "quotaExceeded", "Quota exceeded.", "youtube.quota")],
+    [`GET ${CHANNELS}`]: [
+      googleError({
+        httpCode: 403,
+        reason: "quotaExceeded",
+        message: "Quota exceeded.",
+        domain: "youtube.quota",
+      }),
+    ],
   });
   google = fake;
 
@@ -31,6 +38,23 @@ test("an answered route replies with Google's error shape and records the reques
     },
   });
   expect(fake.requests).toMatchObject([{ method: "GET", authorization: "Bearer at-1" }]);
+});
+
+test("a Request passed as input is recorded with its own method, authorization and body", async () => {
+  const fake = await startGoogle({ [`POST ${CHANNELS}`]: [{ body: {} }] });
+  google = fake;
+
+  await fake.fetch(
+    new Request(CHANNELS, {
+      method: "POST",
+      headers: { authorization: "Bearer at-2" },
+      body: '{"id":"UC1"}',
+    }),
+  );
+
+  expect(fake.requests).toMatchObject([
+    { method: "POST", authorization: "Bearer at-2", body: '{"id":"UC1"}' },
+  ]);
 });
 
 test("a route with no answer left fails the test naming the route", async () => {

@@ -43,7 +43,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 
 - `node src/main.ts <command> [flags]`: runs `yt` as an agent calls it; piped output is JSON on stdout, a failure's Error Line is the last stderr line, and `echo $?` gives its Exit Class. `--help`, `--schema` and `--version` describe it.
 - `pnpm test`: runs the Vitest suite, where commands run in-process through `cli.run` against the fake Google in `src/testing/google.ts`.
-- Live runs against real Google cover only each command's main path, to save the 10,000 units of daily quota; error paths are proven against the fake Google. Write and destructive commands run live only on the test Channel, which duyquangnvx/issues#210 sets up and names here.
+- Live runs against real Google cover only each command's main path, to save the 10,000 units of daily quota; error paths are proven against the fake Google. Write and destructive commands run live only on a test Channel named in this section; none is named yet, so they run only against the fake Google.
 
 <!-- BEGIN:@duyquangnvx/release -->
 

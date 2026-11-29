@@ -7,12 +7,12 @@
 ## Every call
 
 - Piped, a success prints JSON on stdout. Under `2>&1` the last stderr line comes first, so keep stdout and stderr apart when you parse.
-- A failure prints nothing on stdout. The last stderr line is the Error Line, `{"error":{"code","message","hint","retryable"}}`. Do what its `hint` says. The exit code gives its class:
+- A failure prints nothing on stdout. The last stderr line is the Error Line, `{"error":{"code","message","hint","details","retryable"}}`. Do what its `hint` says. The exit code gives its class:
 
-  | Exit | Class              | What to do                                                                                                                          |
-  | ---- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-  | 2    | usage              | Fix the call: the message names the flag or the value.                                                                              |
-  | 3    | not found          | The id or `--account` is wrong, or the object was deleted. List again.                                                              |
-  | 4    | retryable          | YouTube is rate limiting, out of quota or briefly unavailable. Wait until `retryAt` when it is given, then run the same call again. |
-  | 5    | auth or permission | Tell the user the login command the hint names.                                                                                     |
-  | 1    | failure            | Report the message. When YouTube refused the call, `details` holds its reason.                                                      |
+  | Exit | Class              | What to do                                                                                                                                |
+  | ---- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+  | 2    | usage              | Fix the call: the message names the flag or the value.                                                                                    |
+  | 3    | not found          | The id or `--account` is wrong, or the object was deleted. List again.                                                                    |
+  | 4    | retryable          | YouTube is rate limiting, out of quota or briefly unavailable. Wait until `details.retryAt` when it is set, then run the same call again. |
+  | 5    | auth or permission | Tell the user the login command the hint names.                                                                                           |
+  | 1    | failure            | Report the message. When YouTube refused the call, `details` holds its reason.                                                            |

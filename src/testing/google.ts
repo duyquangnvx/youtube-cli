@@ -29,12 +29,19 @@ const STATUS_OF_CODE: Readonly<Record<number, string>> = {
   503: "UNAVAILABLE",
 };
 
-export const googleError = (
-  httpCode: number,
-  reason: string,
-  message: string,
+interface GoogleErrorSpec {
+  readonly httpCode: number;
+  readonly reason: string;
+  readonly message: string;
+  readonly domain?: string;
+}
+
+export const googleError = ({
+  httpCode,
+  reason,
+  message,
   domain = "youtube",
-): GoogleAnswer => ({
+}: GoogleErrorSpec): GoogleAnswer => ({
   httpCode,
   body: {
     error: {
@@ -45,13 +52,6 @@ export const googleError = (
     },
   },
 });
-
-const bodyText = (body: RequestInit["body"]): string | undefined => {
-  if (body === undefined || body === null) return undefined;
-  if (typeof body === "string") return body;
-  if (body instanceof URLSearchParams) return body.toString();
-  return `<${body.constructor.name}>`;
-};
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -71,15 +71,16 @@ export const startGoogle = async (
   let now = START;
 
   const fetch: Fetch = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input);
-    const method = init?.method ?? "GET";
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const body = await request.text();
     requests.push({
-      method,
+      method: request.method,
       url,
-      authorization: new Headers(init?.headers).get("authorization"),
-      body: bodyText(init?.body),
+      authorization: request.headers.get("authorization"),
+      body: body === "" ? undefined : body,
     });
-    const route = `${method} ${url.origin}${url.pathname}`;
+    const route = `${request.method} ${url.origin}${url.pathname}`;
     const index = served.get(route) ?? 0;
     const answer = answers[route]?.[index];
     if (answer === undefined)

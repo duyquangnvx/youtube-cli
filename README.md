@@ -14,8 +14,6 @@ This installs `yt` globally and places its `yt` skill in `~/.agents/skills`, lin
 
 ## Develop
 
-- `pnpm check` runs formatting, typecheck, lint, lint canaries, skill checks, Knip and tests, and ends on `RESULT: PASS` or `RESULT: FAIL (...)`. The pre-commit hook runs it.
-- `node src/main.ts --help` runs the CLI from source; `pnpm build` compiles it to `dist/`, which the published bin runs.
-- The CLI's docs for agents are in [docs/cli/](docs/cli/) and its skill in [skills/yt/](skills/yt/).
+Commands, the merge gate and how to verify a change are in [AGENTS.md](AGENTS.md). The CLI's docs for agents are in [docs/cli/](docs/cli/) and its skill in [skills/yt/](skills/yt/).
 
 Agent instructions are in [AGENTS.md](AGENTS.md); domain terms in [GLOSSARY.md](GLOSSARY.md); decisions in [docs/adr/](docs/adr/).
