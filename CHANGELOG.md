@@ -4,6 +4,10 @@ What changed in each release of `@duyquangnvx/youtube-cli`, newest first. Each c
 
 ## Unreleased
 
+### Fixed
+
+- `docs/cli/sign-in.md` no longer says every sign-in expires 7 days after login: Google applies that expiry only to an OAuth client in Testing.
+
 ## v0.1.0 (2026-11-29)
 
 ### Added
