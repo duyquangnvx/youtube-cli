@@ -1,7 +1,8 @@
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 import { cli } from "../cli.ts";
-import { channelList, googleError, type GoogleAnswer } from "../testing/google.ts";
+import { argvOf, runLineOf } from "../testing/command-line.ts";
+import { channelList, googleError, startGoogle, type GoogleAnswer } from "../testing/google.ts";
 import { queryOf } from "../testing/requests.ts";
 import { ALICE, BOB, signedIn } from "../testing/signed-in.ts";
 import {
@@ -462,6 +463,40 @@ test("video get on an id YouTube does not know fails YOUTUBE_NOT_FOUND", async (
   expect(error?.message).toContain("vidUnknown1");
   expect(error?.details).toEqual({ id: "vidUnknown1" });
   expect(error?.hint).toContain("Run: yt video list");
+});
+
+test("with two Channels signed in, YOUTUBE_NOT_FOUND's video list line names the get's --account, and runs", async () => {
+  const fake = await signedIn(cli, [ALICE, BOB], {
+    channels: [uploadsList()],
+    routes: {
+      [`GET ${VIDEOS}`]: [videoList()],
+      [`GET ${PLAYLIST_ITEMS}`]: [playlistItemsPage([])],
+    },
+  });
+
+  const { error } = await cli.run(
+    ["video", "get", "vidUnknown1", "--account", BOB.handle],
+    fake.options(),
+  );
+
+  const line = runLineOf(error?.hint);
+  expect(line).toBe(`yt video list --account ${BOB.id}`);
+  const list = await cli.run(argvOf(line), fake.options());
+  expect(list.error).toBeUndefined();
+  expect(list.exitCode).toBe(0);
+});
+
+test("with YT_TOKEN set, YOUTUBE_NOT_FOUND's video list line leaves --account out", async () => {
+  const fake = await startGoogle({ [`GET ${VIDEOS}`]: [videoList()] });
+  onTestFinished(fake.dispose);
+
+  const { error } = await cli.run(
+    ["video", "get", "vidUnknown1"],
+    fake.options({ YT_TOKEN: "ya29.env" }),
+  );
+
+  expect(error?.code).toBe("YOUTUBE_NOT_FOUND");
+  expect(runLineOf(error?.hint)).toBe("yt video list");
 });
 
 test("video get on an id that is not one fails INVALID_INPUT before calling YouTube", async () => {

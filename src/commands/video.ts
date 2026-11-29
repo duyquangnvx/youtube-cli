@@ -1,6 +1,7 @@
 import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
+import { auth } from "../auth.ts";
 import { clockOf, counted } from "../numbers.ts";
 import { pageOut } from "../page.ts";
 import { Video, VideoId, VideoPrivacy, videos, VideoSummary } from "../videos.ts";
@@ -57,9 +58,10 @@ const get = defineCommand({
   }),
   output: Video,
   positionals: ["id"],
-  uses: { videos },
+  uses: { videos, auth },
   examples: [{ input: { id: "9t4duGG15pE" } }],
-  run: ({ id }, ctx) => ctx.videos.get(id, ctx.commandLine(list, {})),
+  run: ({ id }, ctx) =>
+    ctx.videos.get(id, ctx.commandLine(list, { account: ctx.auth.account?.key })),
   render: (video) =>
     [
       `${video.title} (${video.id})`,

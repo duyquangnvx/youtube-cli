@@ -1,6 +1,7 @@
 import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
+import { auth } from "../auth.ts";
 import { channels } from "../channels.ts";
 import { Comment, CommentId, comments, isByChannel, type Moderation } from "../comments.ts";
 import { commentText } from "./comment.ts";
@@ -85,7 +86,7 @@ const remove = defineCommand({
   positionals: ["comment"],
   effect: "destructive",
   target: "comment",
-  uses: { comments, channels },
+  uses: { comments, channels, auth },
   errors: {
     COMMENT_NOT_OWN: {
       exit: "permission",
@@ -102,7 +103,7 @@ const remove = defineCommand({
         `Comment ${id} is not the Channel's: only the Channel's own Comments can be deleted.`,
         {
           details: { id },
-          hint: `To hide it from viewers, reject it instead. Run: ${ctx.commandLine(moderate, { comment: id, reject: true })}`,
+          hint: `To hide it from viewers, reject it instead. Run: ${ctx.commandLine(moderate, { comment: id, reject: true, account: ctx.auth.account?.key })}`,
         },
       );
     return { delete: comment };

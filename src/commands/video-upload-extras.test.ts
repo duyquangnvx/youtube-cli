@@ -6,6 +6,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { z } from "zod";
 
 import { cli } from "../cli.ts";
+import { argvOf } from "../testing/command-line.ts";
 import {
   CHANNELS,
   channelList,
@@ -344,11 +345,6 @@ const finishesOf = (details: unknown): readonly string[] =>
   Unfinished.parse(details).failed.map(({ finish }) => finish);
 
 const DASHED_ID = "-abcdefghij";
-
-const argvOf = (line: string): readonly string[] =>
-  (line.match(/'[^']*'|\S+/g) ?? [])
-    .slice(1)
-    .map((word) => (word.startsWith("'") ? word.slice(1, -1) : word));
 
 test("finish lines write a Video id that starts with - as its flag, so it parses back as the same call", async () => {
   const fake = await uploading({
