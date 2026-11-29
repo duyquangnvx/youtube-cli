@@ -1,6 +1,8 @@
 import { oauth, rfc8252 } from "@duyquangnvx/agentcli/auth";
 import { z } from "zod";
 
+import { CHANNEL_PICKER_HINT, DATA_API, jsonOf, refusalDetails } from "./google.ts";
+
 const SCOPES = [
   "https://www.googleapis.com/auth/youtube",
   "https://www.googleapis.com/auth/youtube.force-ssl",
@@ -8,7 +10,8 @@ const SCOPES = [
   "https://www.googleapis.com/auth/yt-analytics-monetary.readonly",
 ];
 
-const MY_CHANNEL = "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true";
+const MY_CHANNEL = `${DATA_API}/channels?part=snippet&mine=true`;
+const IDENTIFY_CALL = "GET /channels?part=snippet&mine=true";
 
 const clientEnv = z.object({
   YT_CLIENT_ID: z.string().describe("The client id of the Operator's Google OAuth Desktop client"),
@@ -19,10 +22,6 @@ const MyChannels = z.object({
   items: z
     .array(z.object({ id: z.string().min(1), snippet: z.object({ customUrl: z.string().min(1) }) }))
     .default([]),
-});
-
-const GoogleReason = z.object({
-  error: z.object({ errors: z.array(z.object({ reason: z.string() })).min(1) }),
 });
 
 export const { login, logout, status, auth } = oauth({
@@ -42,19 +41,28 @@ export const { login, logout, status, auth } = oauth({
   tokenEnv: "YT_TOKEN",
   identify: async (token, ctx) => {
     const response = await ctx.fetch(MY_CHANNEL, { headers: { authorization: `Bearer ${token}` } });
-    const body: unknown = await response.json().catch(() => null);
+    const json = await jsonOf(response);
     if (!response.ok) {
-      const reason = GoogleReason.safeParse(body).data?.error.errors[0]?.reason;
       throw ctx.invalid({
-        details: { httpCode: response.status, ...(reason === undefined ? {} : { reason }) },
+        details: refusalDetails(response.status, json.ok ? json.body : undefined),
       });
     }
-    const channels = MyChannels.safeParse(body);
-    if (!channels.success) throw ctx.invalid();
+    const channels = MyChannels.safeParse(json.ok ? json.body : undefined);
+    if (!channels.success) {
+      throw Object.assign(
+        ctx.invalid({
+          details: {
+            call: IDENTIFY_CALL,
+            expected: "JSON with items[].id and items[].snippet.customUrl",
+          },
+        }),
+        { cause: json.ok ? channels.error : json.error },
+      );
+    }
     const [channel] = channels.data.items;
     if (channel === undefined) {
       throw ctx.invalid({
-        hint: "The Google identity picked has no YouTube Channel. Run yt auth login again and pick the Channel at Google's channel picker.",
+        hint: `The Google identity picked has no YouTube Channel. ${CHANNEL_PICKER_HINT}`,
       });
     }
     return { key: channel.id, label: channel.snippet.customUrl };

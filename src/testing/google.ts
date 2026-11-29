@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Clock } from "@duyquangnvx/agentcli";
+import type { RunOptions } from "@duyquangnvx/agentcli";
 
 const START = Date.parse("2026-11-29T03:00:00Z");
 
@@ -118,11 +118,7 @@ export const channelList = (...channels: readonly ChannelFixture[]): GoogleAnswe
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-interface GoogleOptions {
-  readonly env: Readonly<Record<string, string>>;
-  readonly fetch: Fetch;
-  readonly clock: Clock;
-}
+type GoogleOptions = Required<Pick<RunOptions, "env" | "fetch" | "clock">>;
 
 export const approve = (authorizationUrl: URL): URLSearchParams =>
   new URLSearchParams({ code: "code-1", state: authorizationUrl.searchParams.get("state") ?? "" });

@@ -23,7 +23,7 @@ afterEach(async () => {
   google = undefined;
 });
 
-const signedIn = async (...channelAnswers: readonly GoogleAnswer[]) => {
+const signedIn = async (...channelAnswers: readonly GoogleAnswer[]): Promise<Google> => {
   const fake = await startGoogle({
     [`POST ${TOKEN}`]: [tokenAnswer({ accessToken: "ya29.a1", refreshToken: "1//r1" })],
     [`GET ${CHANNELS}`]: [channelList(ALICE), ...channelAnswers],
@@ -72,7 +72,7 @@ test("channel get reports a hidden subscriber count as null", async () => {
 
 test("a refusal from YouTube fails YOUTUBE_REFUSED with Google's reason", async () => {
   const fake = await signedIn(
-    googleError({ httpCode: 403, reason: "forbidden", message: "Forbidden." }),
+    googleError({ httpCode: 400, reason: "badRequest", message: "Bad Request." }),
   );
 
   const { exitCode, error } = await cli.run(["channel", "get"], fake.options());
@@ -80,6 +80,27 @@ test("a refusal from YouTube fails YOUTUBE_REFUSED with Google's reason", async 
   expect(exitCode).toBe(1);
   expect(error).toMatchObject({
     code: "YOUTUBE_REFUSED",
-    details: { httpCode: 403, reason: "forbidden" },
+    details: { httpCode: 400, reason: "badRequest" },
   });
+});
+
+test("a grant that no longer maps to a Channel fails CHANNEL_NOT_FOUND pointing at a new login", async () => {
+  const fake = await signedIn(channelList());
+
+  const { exitCode, error } = await cli.run(["channel", "get"], fake.options());
+
+  expect(exitCode).toBe(3);
+  expect(error?.code).toBe("CHANNEL_NOT_FOUND");
+  expect(error?.hint).toContain("yt auth login");
+  expect(error?.hint).toContain("channel picker");
+});
+
+test("a body YouTube answers that yt cannot read fails YOUTUBE_INVALID naming the call", async () => {
+  const fake = await signedIn({ body: { items: [{ id: 7 }] } });
+
+  const { exitCode, error } = await cli.run(["channel", "get"], fake.options());
+
+  expect(exitCode).toBe(1);
+  expect(error?.code).toBe("YOUTUBE_INVALID");
+  expect(error?.message).toContain("GET /channels");
 });

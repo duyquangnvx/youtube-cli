@@ -2,8 +2,7 @@ import { defineResource, type ErrorCodes } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { auth } from "./auth.ts";
-
-const DATA_API = "https://www.googleapis.com/youtube/v3";
+import { DATA_API, jsonOf, refusalDetails } from "./google.ts";
 const UNAUTHORIZED = 401;
 
 const youtubeErrors = {
@@ -16,10 +15,6 @@ const youtubeErrors = {
     description: "YouTube answered with a body yt cannot read.",
   },
 } satisfies ErrorCodes;
-
-const GoogleReason = z.object({
-  error: z.object({ errors: z.array(z.object({ reason: z.string() })).min(1) }),
-});
 
 interface YoutubeRequest {
   readonly path: `/${string}`;
@@ -40,18 +35,28 @@ export const youtube = defineResource({
       const token = await ctx.auth.token();
       const response = await ctx.fetch(url, { headers: { authorization: `Bearer ${token}` } });
       if (response.status === UNAUTHORIZED) throw await ctx.auth.rejected(token);
-      const body: unknown = await response.json().catch(() => null);
+      const json = await jsonOf(response);
       if (!response.ok) {
-        const reason = GoogleReason.safeParse(body).data?.error.errors[0]?.reason;
         throw ctx.fail("YOUTUBE_REFUSED", `GET ${request.path} answered ${response.status}.`, {
-          details: { httpCode: response.status, ...(reason === undefined ? {} : { reason }) },
+          details: refusalDetails(response.status, json.ok ? json.body : undefined),
         });
       }
-      const parsed = schema.safeParse(body);
+      if (!json.ok) {
+        throw ctx.fail(
+          "YOUTUBE_INVALID",
+          `GET ${request.path} answered 200 with a body that is not JSON.`,
+          {
+            cause: json.error,
+          },
+        );
+      }
+      const parsed = schema.safeParse(json.body);
       if (!parsed.success) {
-        throw ctx.fail("YOUTUBE_INVALID", `GET ${request.path} answered a body yt cannot read.`, {
-          cause: parsed.error,
-        });
+        throw ctx.fail(
+          "YOUTUBE_INVALID",
+          `GET ${request.path} answered 200 with a body yt cannot read: ${z.prettifyError(parsed.error)}`,
+          { cause: parsed.error },
+        );
       }
       return parsed.data;
     },

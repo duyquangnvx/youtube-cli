@@ -251,6 +251,27 @@ test("an access token past its expiry is refreshed before the call, with no fail
   ).toEqual(["authorization_code", "Bearer ya29.a1", "refresh_token", "Bearer ya29.a2"]);
 });
 
+test("a sign-in YouTube refuses to identify fails AUTH_PROVIDER_INVALID with Google's reason and stores nothing", async () => {
+  const fake = await startGoogle({
+    [`POST ${TOKEN}`]: [tokenAnswer({ accessToken: "ya29.a1", refreshToken: "1//r1" })],
+    [`GET ${CHANNELS}`]: [
+      googleError({ httpCode: 403, reason: "youtubeSignupRequired", message: "Sign up first." }),
+    ],
+  });
+  google = fake;
+
+  const { exitCode, error } = await signIn(cli, { ...fake.options(), redirect: approve });
+
+  expect(exitCode).toBe(1);
+  expect(error).toMatchObject({
+    code: "AUTH_PROVIDER_INVALID",
+    details: { httpCode: 403, reason: "youtubeSignupRequired" },
+  });
+  expect((await cli.run(["auth", "status"], fake.options())).data).toMatchObject({
+    accounts: [],
+  });
+});
+
 test("a redirect with another state is refused, exchanges nothing and signs no Channel in", async () => {
   const fake = await startGoogle();
   google = fake;

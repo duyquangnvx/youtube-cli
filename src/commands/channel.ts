@@ -1,23 +1,26 @@
 import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
+import { CHANNEL_PICKER_HINT } from "../google.ts";
 import { youtube } from "../youtube.ts";
 
 const Count = z.number().int().nonnegative();
 const CountString = z.string().regex(/^\d+$/).transform(Number);
 
 const MyChannel = z.object({
-  items: z.tuple([
-    z.object({
-      id: z.string(),
-      snippet: z.object({ title: z.string(), customUrl: z.string() }),
-      statistics: z.object({
-        subscriberCount: CountString.optional(),
-        videoCount: CountString,
-        viewCount: CountString,
+  items: z
+    .array(
+      z.object({
+        id: z.string(),
+        snippet: z.object({ title: z.string(), customUrl: z.string() }),
+        statistics: z.object({
+          subscriberCount: CountString.optional(),
+          videoCount: CountString,
+          viewCount: CountString,
+        }),
       }),
-    }),
-  ]),
+    )
+    .default([]),
 });
 
 const Channel = z.object({
@@ -36,6 +39,13 @@ const get = defineCommand({
   input: z.object({}),
   output: Channel,
   uses: { youtube },
+  errors: {
+    CHANNEL_NOT_FOUND: {
+      exit: "notFound",
+      description:
+        "YouTube knows no Channel for this sign-in; the hint is the login that picks one.",
+    },
+  },
   run: async (_input, ctx) => {
     const {
       items: [channel],
@@ -43,6 +53,15 @@ const get = defineCommand({
       { path: "/channels", query: { part: "snippet,statistics", mine: "true" } },
       MyChannel,
     );
+    if (channel === undefined) {
+      throw ctx.fail(
+        "CHANNEL_NOT_FOUND",
+        "GET /channels?mine=true answered no Channel for this sign-in.",
+        {
+          hint: `The Channel was deleted, or the sign-in no longer acts as one. ${CHANNEL_PICKER_HINT}`,
+        },
+      );
+    }
     return {
       id: channel.id,
       handle: channel.snippet.customUrl,
