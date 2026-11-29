@@ -10,6 +10,7 @@ import {
 } from "./cursor.ts";
 import {
   youtube,
+  youtubeErrors,
   type PageRequest,
   type WalkedPage,
   type Youtube,
@@ -119,9 +120,17 @@ interface ThreadQuery {
   readonly unanswered: boolean;
 }
 
+export type Moderation =
+  | { readonly to: "published" }
+  | { readonly to: "rejected"; readonly banAuthor: boolean };
+
 export interface Comments {
   readonly threads: (query: ThreadQuery, page: PageRequest) => Promise<YoutubePage<ListedComment>>;
   readonly replies: (commentId: CommentId, page: PageRequest) => Promise<YoutubePage<Comment>>;
+  readonly find: (id: CommentId) => Promise<Comment>;
+  readonly reply: (parentId: CommentId, text: string) => Promise<Comment>;
+  readonly moderate: (id: CommentId, moderation: Moderation) => Promise<void>;
+  readonly remove: (id: CommentId) => Promise<void>;
 }
 
 interface Replies {
@@ -129,7 +138,7 @@ interface Replies {
   readonly channelReplied: boolean;
 }
 
-const isByChannel = (channelId: string, comment: Comment): boolean =>
+export const isByChannel = (channelId: string, comment: Comment): boolean =>
   comment.author.channelId === channelId;
 
 const commentOf = ({ id, snippet }: CommentResource): Comment => ({
@@ -221,9 +230,11 @@ const inChunks = <T>(items: readonly T[], size: number): readonly (readonly T[])
     items.slice(index * size, (index + 1) * size),
   );
 
+const CommentLookup = z.object({ items: z.array(CommentResource).default([]) });
+
 export const comments = defineResource({
   uses: { youtube, channels },
-  errors: invalidCursorError,
+  errors: { ...invalidCursorError, YOUTUBE_NOT_FOUND: youtubeErrors.YOUTUBE_NOT_FOUND },
   create: (ctx): Comments => ({
     threads: async (query, { limit, cursor }) => {
       const channelId = await ctx.channels.myId();
@@ -320,5 +331,36 @@ export const comments = defineResource({
       });
       return { items: listed.items.map(commentOf), cursor: listed.cursor };
     },
+    find: async (id) => {
+      const { items } = await ctx.youtube.get(
+        { path: "/comments", query: { part: "snippet", id, textFormat: "plainText" } },
+        CommentLookup,
+      );
+      const [found] = items;
+      if (found === undefined)
+        throw ctx.fail("YOUTUBE_NOT_FOUND", `YouTube has no Comment with id ${id}.`, {
+          details: { id },
+          hint: "Check the id against yt comment list or yt comment replies: the Comment was deleted, or it is not the Channel's to see.",
+        });
+      return commentOf(found);
+    },
+    reply: async (parentId, text) =>
+      commentOf(
+        await ctx.youtube.post(
+          { path: "/comments", query: { part: "snippet" } },
+          { snippet: { parentId, textOriginal: text } },
+          CommentResource,
+        ),
+      ),
+    moderate: (id, moderation) =>
+      ctx.youtube.postNoContent({
+        path: "/comments/setModerationStatus",
+        query: {
+          id,
+          moderationStatus: moderation.to,
+          ...(moderation.to === "rejected" && moderation.banAuthor ? { banAuthor: "true" } : {}),
+        },
+      }),
+    remove: (id) => ctx.youtube.delete({ path: "/comments", query: { id } }),
   }),
 });

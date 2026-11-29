@@ -7,7 +7,7 @@ import { pageOut } from "./page-out.ts";
 
 const DEFAULT_LIMIT = 20;
 
-const commentText = (comment: Comment, facts: readonly string[] = []): string =>
+export const commentText = (comment: Comment, facts: readonly string[] = []): string =>
   [
     [
       comment.author.name,

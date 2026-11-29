@@ -129,6 +129,15 @@ const CODE_OF_REASON: ReadonlyMap<string, RefusalCode> = new Map([
   ["invalidRating", "YOUTUBE_INVALID_VALUE"],
   ["forbiddenPrivacySetting", "YOUTUBE_INVALID_VALUE"],
   ["invalidImage", "YOUTUBE_INVALID_VALUE"],
+  ["commentTextRequired", "YOUTUBE_INVALID_VALUE"],
+  ["commentTextTooLong", "YOUTUBE_INVALID_VALUE"],
+  ["invalidCustomEmoji", "YOUTUBE_INVALID_VALUE"],
+  ["invalidCommentMetadata", "YOUTUBE_INVALID_VALUE"],
+  ["parentIdMissing", "YOUTUBE_INVALID_VALUE"],
+  ["banWithoutReject", "YOUTUBE_INVALID_VALUE"],
+  ["operationNotSupported", "YOUTUBE_FORBIDDEN"],
+  ["parentCommentIsPrivate", "YOUTUBE_FORBIDDEN"],
+  ["ineligibleAccount", "YOUTUBE_FORBIDDEN"],
   ["invalidPublishAt", "YOUTUBE_SCHEDULE_INVALID"],
   ["rateLimitExceeded", "RATE_LIMITED"],
   ["userRateLimitExceeded", "RATE_LIMITED"],
@@ -266,6 +275,7 @@ export interface Youtube {
   readonly pages: PageWalker;
   readonly post: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly put: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
+  readonly postNoContent: (request: YoutubeRequest) => Promise<void>;
   readonly delete: (request: YoutubeRequest) => Promise<void>;
   readonly report: <T>(query: Readonly<Record<string, string>>, schema: z.ZodType<T>) => Promise<T>;
   readonly upload: (request: UploadRequest) => Promise<UploadAnswer>;
@@ -352,6 +362,10 @@ export const youtube = defineResource({
     ): Promise<T> =>
       read(await exchange({ kind: "api", api, request }, method, jsonBody(body)), schema);
 
+    const bare = async (method: "POST" | "DELETE", request: YoutubeRequest): Promise<void> => {
+      await exchange({ kind: "api", api: DATA_API, request }, method, NONE);
+    };
+
     const get = <T>(request: YoutubeRequest, schema: z.ZodType<T>): Promise<T> =>
       parsed(DATA_API, "GET", request, undefined, schema);
 
@@ -426,9 +440,8 @@ export const youtube = defineResource({
       pages,
       post: (request, body, schema) => parsed(DATA_API, "POST", request, body, schema),
       put: (request, body, schema) => parsed(DATA_API, "PUT", request, body, schema),
-      delete: async (request) => {
-        await exchange({ kind: "api", api: DATA_API, request }, "DELETE", NONE);
-      },
+      postNoContent: (request) => bare("POST", request),
+      delete: (request) => bare("DELETE", request),
       report: (query, schema) =>
         parsed(ANALYTICS_API, "GET", { path: "/reports", query }, undefined, schema),
       upload: async (upload) => {
