@@ -110,7 +110,7 @@ test("with two Channels signed in, a read without --account fails ACCOUNT_REQUIR
   expect(fake.requests).toHaveLength(sent);
 });
 
-test("a --account naming no signed-in Channel fails AUTH_REQUIRED listing the signed-in Channels", async () => {
+test("a --account naming no signed-in Channel fails ACCOUNT_NOT_FOUND listing the signed-in Channels by handle and id", async () => {
   const fake = await signedIn(cli, [ALICE, BOB]);
   const sent = fake.requests.length;
 
@@ -119,25 +119,31 @@ test("a --account naming no signed-in Channel fails AUTH_REQUIRED listing the si
     fake.options(),
   );
 
-  expect(exitCode).toBe(5);
-  expect(error?.code).toBe("AUTH_REQUIRED");
+  expect(exitCode).toBe(2);
+  expect(error?.code).toBe("ACCOUNT_NOT_FOUND");
   expect(error?.message).toContain("@carol");
   expect(error?.message).toContain(`${ALICE.id} (${ALICE.handle})`);
   expect(error?.message).toContain(`${BOB.id} (${BOB.handle})`);
+  expect(error?.details).toMatchObject({
+    accounts: [
+      { key: ALICE.id, label: ALICE.handle },
+      { key: BOB.id, label: BOB.handle },
+    ],
+  });
   expect(fake.requests).toHaveLength(sent);
 });
 
-test("a handle typed in another case does not yet name the signed-in Channel, since agentcli matches labels exactly", async () => {
-  const fake = await signedIn(cli, [ALICE], { channels: [channelList(ALICE)] });
+test("a handle typed in another case names the signed-in Channel", async () => {
+  const fake = await signedIn(cli, [ALICE, BOB], { channels: [channelList(ALICE)] });
 
-  const { exitCode, error } = await cli.run(
+  const { exitCode, data } = await cli.run(
     ["channel", "get", "--account", "@Alice"],
     fake.options(),
   );
 
-  expect(exitCode).toBe(5);
-  expect(error?.code).toBe("AUTH_REQUIRED");
-  expect(error?.message).toContain(`${ALICE.id} (${ALICE.handle})`);
+  expect(exitCode).toBe(0);
+  expect(data).toMatchObject({ id: ALICE.id, handle: ALICE.handle });
+  expect(fake.requests.at(-1)?.authorization).toBe(`Bearer ${fake.accessTokenOf(ALICE)}`);
 });
 
 test("on a terminal channel get prints readable text, not JSON", async () => {
