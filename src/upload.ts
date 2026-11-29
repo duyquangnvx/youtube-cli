@@ -2,8 +2,6 @@ import { CliError, defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import {
-  PUBLISH_AT_STAYS_PRIVATE,
-  publishAtStaysPrivate,
   scheduleFromYoutube,
   Time,
   UploadStatus,
@@ -24,13 +22,6 @@ const FIRST_RESUME_WAIT_MS = 1000;
 const RECEIVED_RANGE = /^bytes=0-(\d+)$/;
 const WATCH_URL = "https://www.youtube.com/watch?v=";
 
-export const UploadInput = z
-  .object({
-    file: z.string().min(1).describe("Path to the video file to upload"),
-    ...VideoMetadata.shape,
-  })
-  .refine(publishAtStaysPrivate, PUBLISH_AT_STAYS_PRIVATE);
-
 const UPLOADED_FIELDS = { id: true, title: true, uploadStatus: true } as const;
 const Url = { url: z.string().describe("Where the Video plays on YouTube") };
 const [PublishedVideo, ScheduledVideo] = Video.options;
@@ -39,7 +30,7 @@ export const UploadedVideo = z.discriminatedUnion("privacy", [
   PublishedVideo.pick({ ...UPLOADED_FIELDS, privacy: true, publishedAt: true }).extend(Url),
   ScheduledVideo.pick({ ...UPLOADED_FIELDS, privacy: true, scheduledAt: true }).extend(Url),
 ]);
-type UploadedVideo = z.infer<typeof UploadedVideo>;
+export type UploadedVideo = z.infer<typeof UploadedVideo>;
 
 const InsertedVideo = z.object({
   id: VideoId,

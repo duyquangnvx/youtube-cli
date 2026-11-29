@@ -25,7 +25,7 @@ export type Playlist = z.infer<typeof Playlist>;
 export const CountedPlaylist = Playlist.extend({
   itemCount: Count.describe("How many Playlist items the Playlist holds"),
 });
-type CountedPlaylist = z.infer<typeof CountedPlaylist>;
+export type CountedPlaylist = z.infer<typeof CountedPlaylist>;
 
 export const PlaylistItem = z.object({
   id: PlaylistItemId.describe(
