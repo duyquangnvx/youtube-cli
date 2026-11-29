@@ -141,6 +141,38 @@ test("a report row yt cannot read fails YOUTUBE_INVALID naming the call", async 
   expect(error?.message).toContain("GET /reports");
 });
 
+test.each([
+  ["a fraction of a view", [], PLAIN_COLUMNS, [[1.5, 4200, 168, 30, 4, 120, 15, 9]]],
+  ["negative likes", [], PLAIN_COLUMNS, [[1500, 4200, 168, 30, 4, -1, 15, 9]]],
+  [
+    "a day column in a total",
+    [],
+    ["day", ...PLAIN_COLUMNS],
+    [["2026-11-01", 1, 1, 1, 0, 0, 0, 0, 0]],
+  ],
+  ["a day row without its day", ["--by", "day"], PLAIN_COLUMNS, [[1, 1, 1, 0, 0, 0, 0, 0]]],
+  [
+    "a day that is not an ISO date",
+    ["--by", "day"],
+    ["day", ...PLAIN_COLUMNS],
+    [["Nov 1", 1, 1, 1, 0, 0, 0, 0, 0]],
+  ],
+] as const)(
+  "a report with %s fails YOUTUBE_INVALID naming GET /reports",
+  async (_case, flags, columns, rows) => {
+    const fake = await withReports(report(columns, rows));
+
+    const { exitCode, error } = await cli.run(
+      ["insight", "channel", ...PERIOD, ...flags],
+      fake.options(),
+    );
+
+    expect(exitCode).toBe(1);
+    expect(error?.code).toBe("YOUTUBE_INVALID");
+    expect(error?.message).toContain("GET /reports");
+  },
+);
+
 test("insight video reports the same figures for one Video", async () => {
   const fake = await withReports(report(PLAIN_COLUMNS, [[1500, 4200, 168, 30, 4, 120, 15, 9]]));
 
@@ -569,4 +601,15 @@ test("on a terminal a Channel that is not monetised reads as such", async () => 
 
   expect(stdout).toContain("2026-11-01: 7 views");
   expect(stdout).toContain("no revenue: not monetised");
+});
+
+test("on a terminal an average view of 75 minutes reads 1:15:00", async () => {
+  const fake = await withReports(report(PLAIN_COLUMNS, [[2, 150, 4500, 0, 0, 0, 0, 0]]));
+
+  const { stdout } = await cli.run(["insight", "channel", ...PERIOD], {
+    ...fake.options(),
+    isTTY: true,
+  });
+
+  expect(stdout).toContain("1:15:00 average view");
 });

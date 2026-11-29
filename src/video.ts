@@ -249,12 +249,7 @@ export const videos = defineResource({
         };
       },
       find: async (id) => (await byIds([id]))[0],
-      findMany: async (ids) => {
-        const found: Video[] = [];
-        for (let start = 0; start < ids.length; start += YOUTUBE_MAX_RESULTS)
-          found.push(...(await byIds(ids.slice(start, start + YOUTUBE_MAX_RESULTS))));
-        return found;
-      },
+      findMany: async (ids) => (ids.length === 0 ? [] : byIds(ids)),
     };
   },
 });

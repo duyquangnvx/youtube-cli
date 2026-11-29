@@ -10,7 +10,7 @@ import {
   TopVideo,
   type Figures,
 } from "../insights.ts";
-import { counted, SECONDS_PER_MINUTE } from "../numbers.ts";
+import { clockOf, counted } from "../numbers.ts";
 
 const TOP_COUNT_DEFAULT = 10;
 const TOP_COUNT_MAX = 50;
@@ -33,10 +33,6 @@ const byFlag = By.default("period").describe(
 );
 
 const dollars = (amount: number): string => `$${amount.toFixed(2)}`;
-const duration = (seconds: number): string => {
-  const whole = Math.round(seconds);
-  return `${Math.floor(whole / SECONDS_PER_MINUTE)}:${String(whole % SECONDS_PER_MINUTE).padStart(2, "0")}`;
-};
 
 const revenueText = ({ revenue }: Figures): readonly string[] => {
   switch (revenue.status) {
@@ -54,8 +50,8 @@ const revenueText = ({ revenue }: Figures): readonly string[] => {
 const figuresLine = (figures: Figures): string =>
   [
     counted(figures.views, "views"),
-    counted(Math.round(figures.watchTimeMinutes), "minutes watched"),
-    `${duration(figures.averageViewDurationSeconds)} average view`,
+    counted(figures.watchTimeMinutes, "minutes watched"),
+    `${clockOf(figures.averageViewDurationSeconds)} average view`,
     `+${figures.subscribersGained}/-${figures.subscribersLost} subscribers`,
     counted(figures.likes, "likes"),
     counted(figures.comments, "comments"),
@@ -126,9 +122,7 @@ const top = defineCommand({
         .min(1)
         .max(TOP_COUNT_MAX)
         .default(TOP_COUNT_DEFAULT)
-        .describe(
-          `How many Videos, 1 to ${TOP_COUNT_MAX}; yt's cap, so their titles take one videos.list call`,
-        ),
+        .describe(`How many Videos, 1 to ${TOP_COUNT_MAX}`),
       revenue: revenueFlag,
     })
     .refine(inOrder, INVERTED),

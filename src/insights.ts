@@ -5,40 +5,35 @@ import { Count } from "./numbers.ts";
 import { videos } from "./video.ts";
 import { youtube } from "./youtube.ts";
 
-const PLAIN_METRICS = [
-  "views",
-  "estimatedMinutesWatched",
-  "averageViewDuration",
-  "subscribersGained",
-  "subscribersLost",
-  "likes",
-  "comments",
-  "shares",
-].join(",");
-const MONETARY_METRICS = `${PLAIN_METRICS},estimatedRevenue,estimatedAdRevenue,cpm`;
 const MY_CHANNEL = "channel==MINE";
 
-const PlainRow = z.object({
-  views: z.number(),
-  estimatedMinutesWatched: z.number(),
-  averageViewDuration: z.number(),
-  subscribersGained: z.number(),
-  subscribersLost: z.number(),
-  likes: z.number(),
-  comments: z.number(),
-  shares: z.number(),
+const Amount = z.number().nonnegative();
+export const IsoDate = z.iso.date();
+
+const PlainRow = z.strictObject({
+  views: Count,
+  estimatedMinutesWatched: Count,
+  averageViewDuration: Count,
+  subscribersGained: Count,
+  subscribersLost: Count,
+  likes: Count,
+  comments: Count,
+  shares: Count,
 });
 type PlainRow = z.infer<typeof PlainRow>;
 
-const Monetary = z.object({
-  estimatedRevenue: z.number(),
-  estimatedAdRevenue: z.number(),
-  cpm: z.number(),
+const Monetary = z.strictObject({
+  estimatedRevenue: Amount,
+  estimatedAdRevenue: Amount,
+  cpm: Amount,
 });
 type Monetary = z.infer<typeof Monetary>;
 
-const DayRow = PlainRow.extend({ day: z.string().optional() });
-const VideoRow = PlainRow.extend({ video: z.string() });
+const PLAIN_METRICS = Object.keys(PlainRow.shape).join(",");
+const MONETARY_METRICS = [...Object.keys(PlainRow.shape), ...Object.keys(Monetary.shape)].join(",");
+
+const DayRow = PlainRow.extend({ day: IsoDate });
+const VideoRow = PlainRow.extend({ video: z.string().min(1) });
 
 const tableOf = <T>(row: z.ZodType<T>): z.ZodType<readonly T[]> =>
   z
@@ -58,6 +53,10 @@ interface RowSchemas<P extends PlainRow> {
   readonly monetary: z.ZodType<P & Monetary>;
 }
 
+const TOTAL_ROWS: RowSchemas<PlainRow> = {
+  plain: PlainRow,
+  monetary: PlainRow.extend(Monetary.shape),
+};
 const DAY_ROWS: RowSchemas<z.infer<typeof DayRow>> = {
   plain: DayRow,
   monetary: DayRow.extend(Monetary.shape),
@@ -94,13 +93,14 @@ const isForbidden = (error: unknown): error is CliError =>
 
 type Query = Readonly<Record<string, string>>;
 
-const Amount = z.number().nonnegative();
-export const IsoDate = z.iso.date();
-
 const Revenue = z
   .discriminatedUnion("status", [
     z.object({
-      status: z.literal("reported").describe("YouTube answered the revenue figures"),
+      status: z
+        .literal("reported")
+        .describe(
+          "YouTube answered figures, which may be zeros for a Channel that is not monetised; reported does not mean monetised",
+        ),
       estimatedRevenue: Amount.describe("Estimated net revenue from every source, in USD"),
       estimatedAdRevenue: Amount.describe("Estimated net revenue from ads, in USD"),
       cpm: Amount.describe("Gross revenue per thousand ad impressions, in USD"),
@@ -113,13 +113,13 @@ const Revenue = z
     }),
   ])
   .describe(
-    "reported with estimated revenue, ad revenue and CPM; notRequested without --revenue; notMonetised when YouTube refuses revenue with 403. YouTube may report zeros for a Channel that is not monetised, which reads the same as a monetised Channel that earned nothing",
+    "Not monetised is not told by zeros: YouTube may report zeros for a Channel that is not monetised. reported carries estimated revenue, ad revenue and CPM; notRequested without --revenue; notMonetised when YouTube refuses revenue with 403",
   );
 
 export const Figures = z.object({
   views: Count.describe("Views"),
-  watchTimeMinutes: Amount.describe("Minutes watched"),
-  averageViewDurationSeconds: Amount.describe("Average length of a view, in seconds"),
+  watchTimeMinutes: Count.describe("Minutes watched"),
+  averageViewDurationSeconds: Count.describe("Average length of a view, in seconds"),
   subscribersGained: Count.describe("Subscribers gained"),
   subscribersLost: Count.describe("Subscribers lost"),
   likes: Count.describe("Likes"),
@@ -135,7 +135,6 @@ type By = z.infer<typeof By>;
 const InsightRow = Figures.extend({
   day: IsoDate.nullable().describe("The day this row covers; null for a total of the period"),
 });
-type InsightRow = z.infer<typeof InsightRow>;
 
 export const InsightReport = z.object({
   from: IsoDate.describe("First day of the period"),
@@ -159,7 +158,7 @@ const SORT_OF: Readonly<Record<TopSort, string>> = {
   "watch-time": "-estimatedMinutesWatched",
 };
 
-const plainFiguresOf = (row: PlainRow) => ({
+const plainFiguresOf = (row: PlainRow): Omit<Figures, "revenue"> => ({
   views: row.views,
   watchTimeMinutes: row.estimatedMinutesWatched,
   averageViewDurationSeconds: row.averageViewDuration,
@@ -243,23 +242,28 @@ export const insights = defineResource({
 
     return {
       report: async ({ from, to, by, revenue, video }) => {
-        const found = await read(
-          {
-            startDate: from,
-            endDate: to,
-            ...(by === "day" ? { dimensions: "day", sort: "day" } : {}),
-            ...(video === undefined ? {} : { filters: `video==${video}` }),
-          },
-          DAY_ROWS,
-          revenue,
-        );
-        const total =
-          by === "period" && found.rows.length === 0 ? { ...found, rows: [NOTHING] } : found;
-        const rows = figuresOf(total).map(([row, figures]): InsightRow => ({
-          day: row.day ?? null,
-          ...figures,
-        }));
-        return { from, to, by, rows: [...rows] };
+        const period = {
+          startDate: from,
+          endDate: to,
+          ...(video === undefined ? {} : { filters: `video==${video}` }),
+        };
+        if (by === "day") {
+          const days = await read({ ...period, dimensions: "day", sort: "day" }, DAY_ROWS, revenue);
+          return {
+            from,
+            to,
+            by,
+            rows: figuresOf(days).map(([row, figures]) => ({ day: row.day, ...figures })),
+          };
+        }
+        const found = await read(period, TOTAL_ROWS, revenue);
+        const total = found.rows.length === 0 ? { ...found, rows: [NOTHING] } : found;
+        return {
+          from,
+          to,
+          by,
+          rows: figuresOf(total).map(([, figures]) => ({ day: null, ...figures })),
+        };
       },
       top: async ({ from, to, sort, count, revenue }) => {
         const ranked = figuresOf(

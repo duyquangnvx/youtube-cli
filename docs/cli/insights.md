@@ -17,7 +17,7 @@ Insights are the figures YouTube reports about a Channel or a Video over a perio
 
 `insight top` answers a list of Videos. Each has `videoId`, `title` and the same figures; `title` is null when YouTube no longer lists the Video.
 
-- `--count` defaults to 10 and goes from 1 to 50. The 50 is `yt`'s cap, so the titles take one `videos.list` call. A count outside it fails `INVALID_INPUT`.
+- `--count` defaults to 10 and goes from 1 to 50. A count outside it fails `INVALID_INPUT`.
 - YouTube does not page this list: asked for the Videos after the first, it answers no rows. So `insight top` has no cursor.
 - `--by day` does not apply to it.
 
@@ -25,15 +25,15 @@ Each row has `views`, `watchTimeMinutes`, `averageViewDurationSeconds`, `subscri
 
 ## Revenue
 
+`reported` does not mean the Channel is monetised. YouTube may answer a Channel that is not monetised with revenue figures of zero, as a live run showed. Those zeros look the same as a monetised Channel that earned nothing.
+
 `revenue` is one of three:
 
-| `revenue.status` | When                                                      | Other fields                                                 |
-| ---------------- | --------------------------------------------------------- | ------------------------------------------------------------ |
-| `reported`       | `--revenue` was given and YouTube answered the figures.   | `estimatedRevenue`, `estimatedAdRevenue`, `cpm`, all in USD. |
-| `notRequested`   | `--revenue` was not given.                                | None.                                                        |
-| `notMonetised`   | YouTube refused the revenue figures with `403 forbidden`. | None.                                                        |
-
-YouTube may answer a Channel that is not monetised with revenue figures of zero, and that is what a live run got. Those zeros are `reported`, and they look the same as a monetised Channel that earned nothing, so zero revenue does not tell you whether a Channel is monetised.
+| `revenue.status` | When                                                                                                     | Other fields                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `reported`       | `--revenue` was given and YouTube answered figures. Zeros may come from a Channel that is not monetised. | `estimatedRevenue`, `estimatedAdRevenue`, `cpm`, all in USD. |
+| `notRequested`   | `--revenue` was not given.                                                                               | None.                                                        |
+| `notMonetised`   | YouTube refused the revenue figures with `403 forbidden`.                                                | None.                                                        |
 
 On `403 forbidden`, `yt` asks once more without revenue. If that second query succeeds, the figures come back with `notMonetised`. If it fails too, the first `YOUTUBE_FORBIDDEN` (exit 5) stands. An answer with no rows is no rows: the period total is zeros, and a `--by day` list is empty.
 
