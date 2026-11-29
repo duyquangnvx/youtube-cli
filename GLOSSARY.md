@@ -8,6 +8,18 @@ A personal CLI an agent uses to manage the user's YouTube Channels.
 A YouTube channel the user owns or manages; each one signed in is one agentcli Account.
 _Avoid_: account (alone), kênh (in code and docs)
 
+**Account**:
+An agentcli Account: one signed-in grant `yt` keeps, keyed by Channel id and labelled with the Channel handle.
+_Avoid_: profile
+
+**Google Account**:
+The personal Google login that owns the OAuth client and every Brand Account the user signs in to.
+_Avoid_: account (alone)
+
+**Brand Account**:
+A Google identity under the Google Account that holds one Channel and is chosen at Google's channel picker.
+_Avoid_: account (alone), sub-account
+
 **Channel handle**:
 The unique `@name` YouTube gives a Channel, which the user may rename.
 _Avoid_: alias, username
@@ -24,7 +36,7 @@ A private Video that has never been published and has a time at which YouTube wi
 _Avoid_: draft, premiere
 
 **Held Comment**:
-A Comment YouTube holds for review, shown to viewers only after the Channel publishes it.
+A Comment YouTube holds for review, whether as possibly inappropriate or as likely spam, shown to viewers only after the Channel publishes it.
 _Avoid_: pending comment, spam
 
 **Playlist**:

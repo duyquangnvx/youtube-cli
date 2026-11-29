@@ -1,0 +1,81 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "vitest"],
+  "jsPlugins": ["./lint/index.js", "eslint-plugin-boundaries"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "options": { "reportUnusedDisableDirectives": "error" },
+  "settings": {
+    "boundaries/elements": [{ "type": "source", "pattern": "src" }],
+    "boundaries/files": [
+      { "pattern": "**/src/{main,cli}.ts", "category": "entry" },
+      { "pattern": "**/src/commands/**/*.ts", "category": "command" },
+      { "pattern": "**/src/**/*.test.ts", "category": "test" }
+    ]
+  },
+  "rules": {
+    "local/no-process-env": "error",
+    "local/require-disable-description": "error",
+    "local/no-comments": ["error", { "allowlist": "lint/allowed-comments.json" }],
+    "local/glossary-terms": ["error", { "glossary": "GLOSSARY.md", "allow": ["analytics api"] }],
+    "typescript/no-explicit-any": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      { "ts-expect-error": "allow-with-description", "ts-ignore": true }
+    ],
+    "typescript/no-unnecessary-type-parameters": "error",
+    "eslint/no-empty": ["error", { "allowEmptyCatch": false }],
+    "eslint/preserve-caught-error": ["error", { "requireCatchParameter": true }],
+    "vitest/no-disabled-tests": "error",
+    "vitest/no-focused-tests": "error",
+    "no-console": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/only-throw-error": "error",
+    // It misses that an exhaustive switch returns from every case; tsc's noImplicitReturns holds the rule instead.
+    "typescript/consistent-return": "off",
+    "boundaries/dependencies": [
+      "error",
+      {
+        "default": "allow",
+        "checkInternals": true,
+        "policies": [
+          {
+            "disallow": { "to": { "file": { "categories": ["command", "entry"] } } },
+            "message": "Core modules cannot import commands or the CLI entry: commands import core, never the reverse. Move the code both need into a core module."
+          },
+          {
+            "from": { "file": { "categories": ["entry", "command", "test"] } },
+            "allow": { "to": { "file": { "categories": ["command", "entry"] } } }
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      // Code Node runs or tsc emits; delete for a web app, whose bundler resolves extensionless imports.
+      "files": ["**/*.ts", "**/*.mts"],
+      "rules": { "local/relative-import-ts": "error" }
+    },
+    {
+      "files": ["lint/canary/**"],
+      "rules": { "local/glossary-terms": ["error", { "glossary": "lint/canary/GLOSSARY.md" }] }
+    },
+    {
+      // Oxlint ships no types for the rule API, so the rule context is `any` here.
+      "files": ["lint/**/*.js"],
+      "rules": {
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-return": "off"
+      }
+    }
+  ]
+}
