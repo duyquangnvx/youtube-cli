@@ -2,7 +2,7 @@ import { defineResource, type CliError, type ErrorCodes } from "@duyquangnvx/age
 import { z } from "zod";
 
 import { auth } from "./auth.ts";
-import { DATA_API, jsonOf, refusalOf, type Refusal } from "./google.ts";
+import { ANALYTICS_API, DATA_API, jsonOf, refusalOf, type Refusal } from "./google.ts";
 import { quotaResetAfter } from "./quota-reset.ts";
 
 const UNAUTHORIZED = 401;
@@ -150,6 +150,7 @@ export interface Youtube {
   readonly post: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly put: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly delete: (request: YoutubeRequest) => Promise<void>;
+  readonly report: <T>(query: Readonly<Record<string, string>>, schema: z.ZodType<T>) => Promise<T>;
 }
 
 interface Exchange {
@@ -180,11 +181,12 @@ export const youtube = defineResource({
       });
     };
     const exchange = async (
+      api: string,
       method: Method,
       request: YoutubeRequest,
       body: JsonObject | undefined,
     ): Promise<Exchange> => {
-      const url = new URL(`${DATA_API}${request.path}`);
+      const url = new URL(`${api}${request.path}`);
       for (const [name, value] of Object.entries(request.query)) url.searchParams.set(name, value);
       const call = `${method} ${request.path}`;
       const token = await ctx.auth.token();
@@ -205,12 +207,13 @@ export const youtube = defineResource({
     };
 
     const parsed = async <T>(
+      api: string,
       method: Method,
       request: YoutubeRequest,
       body: JsonObject | undefined,
       schema: z.ZodType<T>,
     ): Promise<T> => {
-      const { call, response } = await exchange(method, request, body);
+      const { call, response } = await exchange(api, method, request, body);
       const json = await jsonOf(response);
       if (!json.ok) {
         throw ctx.fail(
@@ -231,7 +234,7 @@ export const youtube = defineResource({
     };
 
     const get = <T>(request: YoutubeRequest, schema: z.ZodType<T>): Promise<T> =>
-      parsed("GET", request, undefined, schema);
+      parsed(DATA_API, "GET", request, undefined, schema);
 
     const list = async <T>(
       request: YoutubeRequest,
@@ -266,11 +269,13 @@ export const youtube = defineResource({
     return {
       get,
       list,
-      post: (request, body, schema) => parsed("POST", request, body, schema),
-      put: (request, body, schema) => parsed("PUT", request, body, schema),
+      post: (request, body, schema) => parsed(DATA_API, "POST", request, body, schema),
+      put: (request, body, schema) => parsed(DATA_API, "PUT", request, body, schema),
       delete: async (request) => {
-        await exchange("DELETE", request, undefined);
+        await exchange(DATA_API, "DELETE", request, undefined);
       },
+      report: (query, schema) =>
+        parsed(ANALYTICS_API, "GET", { path: "/reports", query }, undefined, schema),
     };
   },
 });

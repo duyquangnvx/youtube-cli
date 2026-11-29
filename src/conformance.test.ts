@@ -18,6 +18,9 @@ const needsNetworkOrSignIn = [
   "playlist create",
   "playlist update",
   "playlist delete",
+  "insight channel",
+  "insight video",
+  "insight top",
 ];
 const oauthClient = { YT_CLIENT_ID: "conformance-client", YT_CLIENT_SECRET: "conformance-secret" };
 

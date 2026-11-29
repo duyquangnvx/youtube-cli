@@ -39,3 +39,4 @@
 - [sign-in.md](sign-in.md): sign a Channel in, list the signed-in Channels, name one with `--account`, and sign one out.
 - [videos.md](videos.md): page through a Channel's Videos, filter them by privacy or to Scheduled Videos, and read one Video in full.
 - [playlists.md](playlists.md): list a Channel's Playlists, read a Playlist's items in order, and create, change or delete a Playlist.
+- [insights.md](insights.md): read a Channel's, a Video's and the top Videos' Insights over a period, by day, with revenue once the Channel is monetised.

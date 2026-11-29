@@ -16,7 +16,7 @@
     "local/no-process-env": "error",
     "local/require-disable-description": "error",
     "local/no-comments": ["error", { "allowlist": "lint/allowed-comments.json" }],
-    "local/glossary-terms": ["error", { "glossary": "GLOSSARY.md" }],
+    "local/glossary-terms": ["error", { "glossary": "GLOSSARY.md", "allow": ["analytics api"] }],
     "typescript/no-explicit-any": "error",
     "typescript/no-unsafe-assignment": "error",
     "typescript/no-unsafe-member-access": "error",

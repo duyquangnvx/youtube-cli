@@ -1,21 +1,10 @@
 import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { counted, SECONDS_PER_HOUR, SECONDS_PER_MINUTE } from "../numbers.ts";
+import { clockOf, counted } from "../numbers.ts";
 import { Video, VideoPrivacy, videos, VideoSummary } from "../video.ts";
 
 const DEFAULT_LIMIT = 50;
-
-const twoDigits = (n: number): string => String(n).padStart(2, "0");
-
-const clockOf = (totalSeconds: number): string => {
-  const hours = Math.floor(totalSeconds / SECONDS_PER_HOUR);
-  const minutes = Math.floor((totalSeconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE);
-  const seconds = totalSeconds % SECONDS_PER_MINUTE;
-  return hours > 0
-    ? `${hours}:${twoDigits(minutes)}:${twoDigits(seconds)}`
-    : `${minutes}:${twoDigits(seconds)}`;
-};
 
 const whenOf = (video: Video | VideoSummary): string =>
   video.privacy === "scheduled"

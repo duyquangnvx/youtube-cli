@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const DATA_API = "https://www.googleapis.com/youtube/v3";
+export const ANALYTICS_API = "https://youtubeanalytics.googleapis.com/v2";
 
 export const CHANNEL_PICKER_HINT =
   "Run yt auth login and pick the Channel at Google's channel picker.";
