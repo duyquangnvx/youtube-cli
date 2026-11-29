@@ -12,6 +12,9 @@ import {
 } from "./numbers.ts";
 import { youtube } from "./youtube.ts";
 
+export const VideoId = z.string().min(1).brand<"VideoId">();
+export type VideoId = z.infer<typeof VideoId>;
+
 const ISO_DURATION = /^P(?!$)(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
 
 const IsoDuration = z.string().transform((duration, ctx) => {

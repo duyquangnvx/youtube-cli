@@ -5,6 +5,7 @@ import {
   CountedPlaylist,
   Playlist,
   PlaylistEdits,
+  PlaylistId,
   PlaylistItem,
   playlists,
   Privacy,
@@ -19,7 +20,7 @@ const pageOut = <T>(
   { items, cursor }: YoutubePage<T>,
 ): T[] | Page<T[]> => (cursor === undefined ? items : ctx.page(items, cursor));
 
-const PlaylistId = z.string().min(1).describe("The Playlist id, PL…, from yt playlist list");
+const PlaylistIdFlag = PlaylistId.describe("The Playlist id, PL…, from yt playlist list");
 
 const list = defineCommand({
   description: "List the Channel's Playlists with id, title, description, privacy and item count.",
@@ -37,7 +38,7 @@ const list = defineCommand({
 const get = defineCommand({
   description:
     "List a Playlist's Playlist items in order, each with its id, position and Video, to check a series' order.",
-  input: z.object({ id: PlaylistId }),
+  input: z.object({ id: PlaylistIdFlag }),
   output: z.array(PlaylistItem),
   positionals: ["id"],
   list: { limit: PAGE_LIMIT },
@@ -91,7 +92,7 @@ const editsOf = ({ title, description, privacy }: Changes): PlaylistEdits => ({
 const update = defineCommand({
   description:
     "Change a Playlist's title, description or privacy, keeping every field not passed as it is.",
-  input: PlaylistEdits.extend({ id: PlaylistId }).refine(
+  input: PlaylistEdits.extend({ id: PlaylistIdFlag }).refine(
     ({ title, description, privacy }) =>
       title !== undefined || description !== undefined || privacy !== undefined,
     { message: "Pass at least one of --title, --description or --privacy to change" },
@@ -112,7 +113,7 @@ const update = defineCommand({
 const remove = defineCommand({
   description:
     "Delete a Playlist from the Channel; its Videos stay. Needs --confirm with the Playlist id.",
-  input: z.object({ id: PlaylistId }),
+  input: z.object({ id: PlaylistIdFlag }),
   output: CountedPlaylist,
   positionals: ["id"],
   effect: "destructive",

@@ -10,16 +10,8 @@ import {
   playlistList,
   PLAYLISTS,
 } from "../testing/playlists.ts";
+import { bodyOf, queryOf, routeOf } from "../testing/requests.ts";
 import { ALICE, signedIn } from "../testing/signed-in.ts";
-
-const queryOf = (url: URL | undefined): Readonly<Record<string, string>> =>
-  Object.fromEntries(url?.searchParams ?? []);
-
-const routeOf = (request: { readonly method: string; readonly url: URL } | undefined): string =>
-  `${request?.method} ${request?.url.origin}${request?.url.pathname}`;
-
-const bodyOf = (request: { readonly body: string | undefined } | undefined): unknown =>
-  request?.body === undefined ? undefined : JSON.parse(request.body);
 
 const BOOK = {
   id: "PLbook",
