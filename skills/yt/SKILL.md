@@ -1,6 +1,6 @@
 ---
 name: yt
-description: "Manage the user's YouTube Channels with the `yt` CLI. Use when a task touches one of the user's YouTube Channels, or when a `yt` command fails."
+description: "Manage the user's YouTube Channels with the `yt` CLI: sign a Channel in or out, list the signed-in Channels, and read a Channel's subscriber, Video and view counts. Use when a task touches one of the user's YouTube Channels, or when a `yt` command fails."
 allowed-tools: Bash(yt --version) Read(//**/node_modules/@duyquangnvx/youtube-cli/docs/cli/**) Read(//**/node_modules/@duyquangnvx/youtube-cli/CHANGELOG.md)
 ---
 

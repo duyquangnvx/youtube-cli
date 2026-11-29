@@ -6,7 +6,8 @@ import { expect, test } from "vitest";
 const CONFORMANCE_TIMEOUT_MS = 120_000;
 const bin = fileURLToPath(new URL("main.ts", import.meta.url));
 const testkitNeedsPosixSignals = process.platform === "win32";
-const needsNetwork = ["setup", "update"];
+const needsNetworkOrSignIn = ["setup", "update", "auth logout", "channel get"];
+const oauthClient = { YT_CLIENT_ID: "conformance-client", YT_CLIENT_SECRET: "conformance-secret" };
 
 test.skipIf(testkitNeedsPosixSignals)(
   "yt keeps the agentcli Contract",
@@ -14,7 +15,8 @@ test.skipIf(testkitNeedsPosixSignals)(
   async () => {
     const { failures } = await checkConformance({
       command: [process.execPath, bin],
-      skip: needsNetwork,
+      env: oauthClient,
+      skip: needsNetworkOrSignIn,
     });
 
     expect(failures).toEqual([]);

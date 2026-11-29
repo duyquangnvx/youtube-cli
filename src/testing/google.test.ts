@@ -1,8 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 
-import { googleError, startGoogle, type Google } from "./google.ts";
-
-const CHANNELS = "https://www.googleapis.com/youtube/v3/channels";
+import { CHANNELS, googleError, startGoogle, type Google } from "./google.ts";
 
 let google: Google | undefined;
 
