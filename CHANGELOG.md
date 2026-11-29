@@ -4,6 +4,8 @@ What changed in each release of `@duyquangnvx/youtube-cli`, newest first. Each c
 
 ## Unreleased
 
+## v0.1.0 (2026-11-29)
+
 ### Added
 
 - `yt auth login`, `yt auth status` and `yt auth logout`: sign a Channel in through Google in the browser with every scope `yt` needs, list the signed-in Channels by handle, id and token expiry, and revoke and forget one. The OAuth client comes from `YT_CLIENT_ID` and `YT_CLIENT_SECRET`.
