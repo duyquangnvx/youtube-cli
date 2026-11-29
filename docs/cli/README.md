@@ -37,3 +37,4 @@
 ## Tasks
 
 - [sign-in.md](sign-in.md): sign a Channel in, list the signed-in Channels, name one with `--account`, and sign one out.
+- [videos.md](videos.md): page through a Channel's Videos, filter them by privacy or to Scheduled Videos, and read one Video in full.
