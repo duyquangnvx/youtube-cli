@@ -98,9 +98,10 @@ const tryStep = async (
   }
 };
 
-const SHELL_SAFE = /^[\w@%+=:,./\\-]+$/;
+const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
 
-const shellWord = (word: string): string => (SHELL_SAFE.test(word) ? word : JSON.stringify(word));
+const shellWord = (word: string): string =>
+  SHELL_SAFE.test(word) ? word : `'${word.replaceAll("'", String.raw`'\''`)}'`;
 
 const InsertedVideo = z.object({
   id: VideoId,

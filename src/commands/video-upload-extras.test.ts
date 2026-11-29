@@ -138,10 +138,10 @@ const UNVERIFIED =
 const callsTo = (requests: readonly GoogleRequest[], route: string): number =>
   requests.filter((request) => routeOf(request) === route).length;
 
-test("a thumbnail YouTube refuses after the Video exists fails UPLOAD_UNFINISHED with the Video and the thumbnail step to finish, quoting the image path, and still adds the Video to the Playlist", async () => {
+test("a thumbnail YouTube refuses after the Video exists fails UPLOAD_UNFINISHED with the Video and the thumbnail step to finish, single-quoting the image path for the shell, and still adds the Video to the Playlist", async () => {
   const fake = await uploading({ thumbnails: [forbidden("forbidden", UNVERIFIED)] });
   const video = await videoFile();
-  const image = await fileIn("chapter 1 cover.png", PNG);
+  const image = await fileIn("chapter 1's cover.png", PNG);
 
   const { exitCode, error, stdout } = await cli.run(
     uploadArgs(video, "--thumbnail", image, "--playlist", PLAYLIST),
@@ -160,7 +160,7 @@ test("a thumbnail YouTube refuses after the Video exists fails UPLOAD_UNFINISHED
       {
         step: "thumbnail",
         code: "YOUTUBE_FORBIDDEN",
-        finish: `yt video thumbnail set ${VIDEO_ID} ${JSON.stringify(image)} --account ${ALICE.id}`,
+        finish: `yt video thumbnail set ${VIDEO_ID} '${image.replace("1's", String.raw`1'\''s`)}' --account ${ALICE.id}`,
       },
     ],
   });
