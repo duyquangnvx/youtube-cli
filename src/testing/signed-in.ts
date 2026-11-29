@@ -1,5 +1,6 @@
 import type { Cli } from "@duyquangnvx/agentcli";
 import { signIn } from "@duyquangnvx/agentcli/testkit";
+import { onTestFinished } from "vitest";
 
 import {
   approve,
@@ -21,26 +22,38 @@ interface LaterAnswers {
   readonly tokens?: readonly GoogleAnswer[];
 }
 
+export interface SignedIn extends Google {
+  readonly accessTokenOf: (channel: ChannelFixture) => string;
+}
+
 export const signedIn = async (
   cli: Cli,
   channels: readonly [ChannelFixture, ...ChannelFixture[]],
   later: LaterAnswers = {},
-): Promise<Google> => {
+): Promise<SignedIn> => {
+  const issued = channels.map((channel, index) => ({
+    channel,
+    accessToken: `ya29.a${index + 1}`,
+    refreshToken: `1//r${index + 1}`,
+  }));
   const google = await startGoogle({
-    [`POST ${TOKEN}`]: [
-      ...channels.map((_, index) =>
-        tokenAnswer({ accessToken: `ya29.a${index + 1}`, refreshToken: `1//r${index + 1}` }),
-      ),
-      ...(later.tokens ?? []),
-    ],
+    [`POST ${TOKEN}`]: [...issued.map(tokenAnswer), ...(later.tokens ?? [])],
     [`GET ${CHANNELS}`]: [
       ...channels.map((channel) => channelList(channel)),
       ...(later.channels ?? []),
     ],
   });
+  onTestFinished(google.dispose);
   for (const channel of channels) {
     const { exitCode, stderr } = await signIn(cli, { ...google.options(), redirect: approve });
     if (exitCode !== 0) throw new Error(`Signing ${channel.handle} in failed: ${stderr}`);
   }
-  return google;
+  return {
+    ...google,
+    accessTokenOf: (channel) => {
+      const token = issued.find((tokens) => tokens.channel.id === channel.id)?.accessToken;
+      if (token === undefined) throw new Error(`${channel.handle} was not signed in.`);
+      return token;
+    },
+  };
 };

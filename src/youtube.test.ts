@@ -1,29 +1,24 @@
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 
 import { cli } from "./cli.ts";
-import { googleError, tokenAnswer, type Google, type GoogleAnswer } from "./testing/google.ts";
+import {
+  googleError,
+  HOUR_MS,
+  tokenAnswer,
+  type Google,
+  type GoogleAnswer,
+} from "./testing/google.ts";
 import { ALICE, signedIn } from "./testing/signed-in.ts";
-
-let google: Google | undefined;
-
-afterEach(async () => {
-  await google?.dispose();
-  google = undefined;
-});
-
-const HOUR_MS = 3_600_000;
 
 const refusedWith = async (
   httpCode: number,
   reason: string,
   tokens: readonly GoogleAnswer[] = [],
-): Promise<Google> => {
-  google = await signedIn(cli, [ALICE], {
+): Promise<Google> =>
+  signedIn(cli, [ALICE], {
     channels: [googleError({ httpCode, reason, message: `Google says ${reason}.` })],
     tokens,
   });
-  return google;
-};
 
 test.each([
   [404, "notFound", "YOUTUBE_NOT_FOUND", 3],
@@ -40,8 +35,11 @@ test.each([
   [404, "videoCategoryNotFound", "YOUTUBE_NOT_FOUND", 3],
   [404, "channelSectionNotFound", "YOUTUBE_NOT_FOUND", 3],
   [404, "subscriptionNotFound", "YOUTUBE_NOT_FOUND", 3],
+  [404, "subscriberNotFound", "YOUTUBE_NOT_FOUND", 3],
+  [404, "homeChannelNotFound", "YOUTUBE_NOT_FOUND", 3],
   [403, "forbidden", "YOUTUBE_FORBIDDEN", 5],
-  [403, "insufficientPermissions", "YOUTUBE_FORBIDDEN", 5],
+  [403, "insufficientPermissions", "YOUTUBE_SCOPE_MISSING", 5],
+  [403, "commentsDisabled", "YOUTUBE_FORBIDDEN", 5],
   [403, "insufficientCapabilities", "YOUTUBE_FORBIDDEN", 5],
   [403, "channelForbidden", "YOUTUBE_FORBIDDEN", 5],
   [403, "playlistForbidden", "YOUTUBE_FORBIDDEN", 5],
@@ -59,6 +57,18 @@ test.each([
   [400, "invalidRegionCode", "YOUTUBE_INVALID_VALUE", 2],
   [400, "unsupportedLanguageCode", "YOUTUBE_INVALID_VALUE", 2],
   [400, "unsupportedRegionCode", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "invalidTitle", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "invalidDescription", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "invalidTags", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "invalidCategoryId", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "invalidVideoMetadata", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "invalidChannelId", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "invalidPlaylistItemPosition", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "inValidPosition", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "manualSortRequired", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "invalidRating", "YOUTUBE_INVALID_VALUE", 2],
+  [403, "forbiddenPrivacySetting", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "invalidPublishAt", "YOUTUBE_SCHEDULE_INVALID", 2],
   [403, "rateLimitExceeded", "RATE_LIMITED", 4],
   [400, "rateLimitExceeded", "RATE_LIMITED", 4],
   [403, "userRateLimitExceeded", "RATE_LIMITED", 4],
@@ -76,6 +86,24 @@ test.each([
     expect(error?.message).toContain(`Google says ${reason}.`);
   },
 );
+
+test("insufficientPermissions points at a login that allows every permission", async () => {
+  const fake = await refusedWith(403, "insufficientPermissions");
+
+  const { error } = await cli.run(["channel", "get"], fake.options());
+
+  expect(error?.hint).toContain("yt auth login");
+  expect(error?.hint).toContain("allow every permission");
+});
+
+test("invalidPublishAt says what a schedule needs to apply", async () => {
+  const fake = await refusedWith(400, "invalidPublishAt");
+
+  const { error } = await cli.run(["channel", "get"], fake.options());
+
+  expect(error?.hint).toContain("in the future");
+  expect(error?.hint).toContain("private");
+});
 
 test("quotaExceeded fails QUOTA_EXCEEDED with retryAt at the next midnight Pacific Time", async () => {
   const fake = await refusedWith(403, "quotaExceeded");
@@ -117,9 +145,9 @@ test.each([
 );
 
 test("a refusal without Google's error body fails YOUTUBE_REFUSED with only the HTTP code", async () => {
-  google = await signedIn(cli, [ALICE], { channels: [{ httpCode: 404, body: "Not Found" }] });
+  const fake = await signedIn(cli, [ALICE], { channels: [{ httpCode: 404, body: "Not Found" }] });
 
-  const { exitCode, error } = await cli.run(["channel", "get"], google.options());
+  const { exitCode, error } = await cli.run(["channel", "get"], fake.options());
 
   expect(exitCode).toBe(1);
   expect(error).toMatchObject({ code: "YOUTUBE_REFUSED", details: { httpCode: 404 } });

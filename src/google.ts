@@ -26,23 +26,19 @@ const GoogleError = z.object({
   }),
 });
 
-interface RefusalDetails {
-  readonly [field: string]: string | number;
-  readonly httpCode: number;
-}
+type RefusalDetails = { readonly httpCode: number; readonly reason?: string };
 
 export interface Refusal {
   readonly details: RefusalDetails;
-  readonly reason: string | undefined;
-  readonly message: string | undefined;
+  readonly answer: string;
 }
 
 export const refusalOf = (httpCode: number, body: unknown): Refusal => {
   const error = GoogleError.safeParse(body).data?.error;
   const reason = error?.errors[0]?.reason;
+  const googleSays = [reason, error?.message].filter((part) => part !== undefined).join(": ");
   return {
     details: { httpCode, ...(reason === undefined ? {} : { reason }) },
-    reason,
-    message: error?.message,
+    answer: googleSays === "" ? `${httpCode}.` : `${httpCode} ${googleSays}`,
   };
 };

@@ -12,6 +12,7 @@ export const CHANNELS = "https://www.googleapis.com/youtube/v3/channels";
 export const CLIENT_ID = "1234-fake.apps.googleusercontent.com";
 export const CLIENT_SECRET = "GOCSPX-fake";
 export const ACCESS_TOKEN_LIFETIME_S = 3599;
+export const HOUR_MS = 3_600_000;
 
 interface GoogleRequest {
   readonly method: string;

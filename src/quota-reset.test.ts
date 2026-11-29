@@ -2,8 +2,8 @@ import { assert, constantFrom, date, integer, oneof, property } from "fast-check
 import { expect, test } from "vitest";
 
 import { quotaResetAfter } from "./quota-reset.ts";
+import { HOUR_MS } from "./testing/google.ts";
 
-const HOUR_MS = 3_600_000;
 const MAX_WAIT_MS = 25 * HOUR_MS;
 
 const pacificClock = new Intl.DateTimeFormat("en-US", {
@@ -15,7 +15,17 @@ const pacificClock = new Intl.DateTimeFormat("en-US", {
   fractionalSecondDigits: 3,
 });
 
+const pacificMidnights = [
+  "2026-03-08T08:00:00Z",
+  "2026-03-09T07:00:00Z",
+  "2026-11-01T07:00:00Z",
+  "2026-11-02T08:00:00Z",
+  "2026-11-29T08:00:00Z",
+  "2026-07-04T07:00:00Z",
+].map((at) => new Date(at));
+
 const instants = oneof(
+  constantFrom(...pacificMidnights),
   date({
     min: new Date("1990-01-01T00:00:00Z"),
     max: new Date("2100-01-01T00:00:00Z"),
@@ -50,10 +60,4 @@ test("the quota resets after the instant, within 25 hours, at 00:00 in America/L
     }),
     { numRuns: 2000 },
   );
-});
-
-test("a call at Pacific midnight waits for the next one", () => {
-  const midnight = Date.parse("2026-11-29T08:00:00Z");
-
-  expect(quotaResetAfter(midnight).toISOString()).toBe("2026-11-30T08:00:00.000Z");
 });

@@ -1,4 +1,4 @@
-import { defineResource, type ErrorCodes } from "@duyquangnvx/agentcli";
+import { defineResource, type CliError, type ErrorCodes } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { auth } from "./auth.ts";
@@ -16,11 +16,21 @@ const youtubeErrors = {
   YOUTUBE_FORBIDDEN: {
     exit: "permission",
     description:
-      "YouTube does not let the Channel do this: the sign-in lacks the permission, or the Channel is closed or suspended; details.reason says which.",
+      "YouTube does not let the Channel do this, as when its comments are off or the Channel is closed or suspended; details.reason says which.",
+  },
+  YOUTUBE_SCOPE_MISSING: {
+    exit: "permission",
+    description:
+      "The Channel's sign-in lacks a permission this call needs, unticked at Google's consent; the hint is the login that grants it.",
   },
   YOUTUBE_INVALID_VALUE: {
     exit: "usage",
     description: "YouTube rejected a value the call passed; the message quotes Google's reason.",
+  },
+  YOUTUBE_SCHEDULE_INVALID: {
+    exit: "usage",
+    description:
+      "YouTube cannot apply the Video's publish time; the hint says what a schedule needs.",
   },
   QUOTA_EXCEEDED: {
     exit: "retryable",
@@ -42,7 +52,15 @@ const youtubeErrors = {
   },
 } satisfies ErrorCodes;
 
-type RefusalCode = Exclude<keyof typeof youtubeErrors, "YOUTUBE_REFUSED" | "YOUTUBE_INVALID">;
+type RefusalCode = Exclude<keyof typeof youtubeErrors, "YOUTUBE_INVALID">;
+
+const HINT_OF_CODE: Partial<Record<RefusalCode, string>> = {
+  YOUTUBE_SCOPE_MISSING:
+    "Run yt auth login, pick this Channel and allow every permission Google asks for, then re-run the same call.",
+  YOUTUBE_SCHEDULE_INVALID:
+    "Give a publish time in the future, for a private Video that has never been published.",
+  RATE_LIMITED: "Wait, then re-run the same call.",
+};
 
 const CODE_OF_REASON: ReadonlyMap<string, RefusalCode> = new Map([
   ["notFound", "YOUTUBE_NOT_FOUND"],
@@ -58,25 +76,40 @@ const CODE_OF_REASON: ReadonlyMap<string, RefusalCode> = new Map([
   ["videoCategoryNotFound", "YOUTUBE_NOT_FOUND"],
   ["channelSectionNotFound", "YOUTUBE_NOT_FOUND"],
   ["subscriptionNotFound", "YOUTUBE_NOT_FOUND"],
+  ["subscriberNotFound", "YOUTUBE_NOT_FOUND"],
+  ["homeChannelNotFound", "YOUTUBE_NOT_FOUND"],
   ["forbidden", "YOUTUBE_FORBIDDEN"],
-  ["insufficientPermissions", "YOUTUBE_FORBIDDEN"],
   ["insufficientCapabilities", "YOUTUBE_FORBIDDEN"],
   ["channelForbidden", "YOUTUBE_FORBIDDEN"],
   ["playlistForbidden", "YOUTUBE_FORBIDDEN"],
   ["channelSectionForbidden", "YOUTUBE_FORBIDDEN"],
   ["subscriptionForbidden", "YOUTUBE_FORBIDDEN"],
+  ["commentsDisabled", "YOUTUBE_FORBIDDEN"],
   ["accountDelegationForbidden", "YOUTUBE_FORBIDDEN"],
   ["authenticatedUserNotChannel", "YOUTUBE_FORBIDDEN"],
   ["authenticatedUserAccountClosed", "YOUTUBE_FORBIDDEN"],
   ["authenticatedUserAccountSuspended", "YOUTUBE_FORBIDDEN"],
   ["channelClosed", "YOUTUBE_FORBIDDEN"],
   ["channelSuspended", "YOUTUBE_FORBIDDEN"],
+  ["insufficientPermissions", "YOUTUBE_SCOPE_MISSING"],
   ["invalidValue", "YOUTUBE_INVALID_VALUE"],
   ["invalidPageToken", "YOUTUBE_INVALID_VALUE"],
   ["invalidLanguage", "YOUTUBE_INVALID_VALUE"],
   ["invalidRegionCode", "YOUTUBE_INVALID_VALUE"],
   ["unsupportedLanguageCode", "YOUTUBE_INVALID_VALUE"],
   ["unsupportedRegionCode", "YOUTUBE_INVALID_VALUE"],
+  ["invalidTitle", "YOUTUBE_INVALID_VALUE"],
+  ["invalidDescription", "YOUTUBE_INVALID_VALUE"],
+  ["invalidTags", "YOUTUBE_INVALID_VALUE"],
+  ["invalidCategoryId", "YOUTUBE_INVALID_VALUE"],
+  ["invalidVideoMetadata", "YOUTUBE_INVALID_VALUE"],
+  ["invalidChannelId", "YOUTUBE_INVALID_VALUE"],
+  ["invalidPlaylistItemPosition", "YOUTUBE_INVALID_VALUE"],
+  ["inValidPosition", "YOUTUBE_INVALID_VALUE"],
+  ["manualSortRequired", "YOUTUBE_INVALID_VALUE"],
+  ["invalidRating", "YOUTUBE_INVALID_VALUE"],
+  ["forbiddenPrivacySetting", "YOUTUBE_INVALID_VALUE"],
+  ["invalidPublishAt", "YOUTUBE_SCHEDULE_INVALID"],
   ["rateLimitExceeded", "RATE_LIMITED"],
   ["userRateLimitExceeded", "RATE_LIMITED"],
   ["quotaExceeded", "QUOTA_EXCEEDED"],
@@ -95,28 +128,23 @@ export const youtube = defineResource({
   uses: { auth },
   errors: youtubeErrors,
   create: (ctx): Youtube => {
-    const refused = (refusal: Refusal, message: string) => {
-      const code = refusal.reason === undefined ? undefined : CODE_OF_REASON.get(refusal.reason);
-      switch (code) {
-        case undefined:
-          return ctx.fail("YOUTUBE_REFUSED", message, { details: refusal.details });
-        case "QUOTA_EXCEEDED": {
-          const retryAt = quotaResetAfter(ctx.clock.now()).toISOString();
-          return ctx.fail(code, message, {
-            details: { ...refusal.details, retryAt },
-            hint: `Re-run the same call after ${retryAt}, when the daily quota resets.`,
-          });
-        }
-        case "RATE_LIMITED":
-          return ctx.fail(code, message, {
-            details: refusal.details,
-            hint: "Wait, then re-run the same call.",
-          });
-        case "YOUTUBE_NOT_FOUND":
-        case "YOUTUBE_FORBIDDEN":
-        case "YOUTUBE_INVALID_VALUE":
-          return ctx.fail(code, message, { details: refusal.details });
+    const refused = (call: string, refusal: Refusal): CliError => {
+      const { reason } = refusal.details;
+      const code =
+        (reason === undefined ? undefined : CODE_OF_REASON.get(reason)) ?? "YOUTUBE_REFUSED";
+      const message = `${call} answered ${refusal.answer}`;
+      if (code === "QUOTA_EXCEEDED") {
+        const retryAt = quotaResetAfter(ctx.clock.now()).toISOString();
+        return ctx.fail(code, message, {
+          details: { ...refusal.details, retryAt },
+          hint: `Re-run the same call after ${retryAt}, when the daily quota resets.`,
+        });
       }
+      const hint = HINT_OF_CODE[code];
+      return ctx.fail(code, message, {
+        details: refusal.details,
+        ...(hint === undefined ? {} : { hint }),
+      });
     };
     return {
       get: async (request, schema) => {
@@ -128,10 +156,10 @@ export const youtube = defineResource({
         if (response.status === UNAUTHORIZED) throw await ctx.auth.rejected(token);
         const json = await jsonOf(response);
         if (!response.ok) {
-          const refusal = refusalOf(response.status, json.ok ? json.body : undefined);
-          const said = [refusal.reason, refusal.message].filter(Boolean).join(": ");
-          const message = `GET ${request.path} answered ${response.status}${said === "" ? "." : ` ${said}`}`;
-          throw refused(refusal, message);
+          throw refused(
+            `GET ${request.path}`,
+            refusalOf(response.status, json.ok ? json.body : undefined),
+          );
         }
         if (!json.ok) {
           throw ctx.fail(

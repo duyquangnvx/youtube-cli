@@ -47,6 +47,7 @@ Leave `YT_TOKEN` unset. A token in it is sent instead of any stored sign-in, so 
 ## Signing in again
 
 - `TOKEN_REJECTED` (exit 4): Google turned down the access token and `yt` stored a fresh one. Run the same call again.
+- `YOUTUBE_SCOPE_MISSING` (exit 5): the sign-in lacks a permission the call needs, as when the user unticked a box at Google's consent. Tell the user, then log the Channel in again and ask them to allow every permission.
 - `AUTH_REQUIRED` (exit 5): the Channel's sign-in is gone, revoked or expired. The OAuth client is in Testing, so Google expires each refresh token 7 days after its login. Tell the user, then follow the login steps above.
 
 ## Logout
