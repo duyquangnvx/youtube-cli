@@ -15,10 +15,11 @@ Viewers see neither a `private` nor a `scheduled` Video.
 
 `yt video list` lists every Video the Channel uploaded, newest first, private and Scheduled ones included. Each entry holds `id`, `title`, `privacy`, `publishedAt` or `scheduledAt`, `durationSeconds` and `viewCount`.
 
-- It pages with `--limit` (50 by default) and `--cursor`. While more Videos remain, the last stderr line is `{"next":{"command":"...","cursor":"..."}}`: run that command for the next page. On the last page there is no `next` line.
+- It pages with `--limit` (50 by default) and `--cursor`. While more Videos remain, the last stderr line is `{"next":{"command":"...","cursor":"..."}}`: run that command for the next page, with any `--limit`. On the last page there is no `next` line.
+- A cursor is `yt`'s own: it marks the place after the last upload read and works only for the Channel it came from; any other, YouTube's page tokens included, fails `INVALID_CURSOR` (exit 2). A cursor whose page YouTube has since dropped fails `YOUTUBE_INVALID_VALUE` with `details.reason` `invalidPageToken`: list again without `--cursor`.
 - `--privacy public|unlisted|private|scheduled` keeps only those Videos. `--privacy private` leaves out Scheduled Videos; ask for `scheduled` to see them.
 - With `--privacy`, a page holds the matching Videos among the `--limit` uploads it read, so it can hold fewer than `--limit`, or none, while `next` still names a page. Keep following `next` until it is gone before saying a Channel has no such Video.
-- Each page costs 3 units of the daily quota, plus 2 for every 50 Videos past the first 50. A large `--limit` reads a whole Channel in fewer calls.
+- A call costs 1 unit of the daily quota, plus 2 for each of YouTube's pages of 50 uploads it reads: 3 for a `--limit` of 50 or less that stays within one of them. A large `--limit` reads a whole Channel in fewer calls.
 
 ## One Video
 

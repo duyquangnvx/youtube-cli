@@ -2,6 +2,7 @@ import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { clockOf, counted } from "../numbers.ts";
+import { pageOut } from "../page.ts";
 import { Video, VideoId, VideoPrivacy, videos, VideoSummary } from "../videos.ts";
 
 const DEFAULT_LIMIT = 50;
@@ -26,10 +27,8 @@ export const list = defineCommand({
     { input: {} },
     { description: "Only Scheduled Videos", input: { privacy: "scheduled" } },
   ],
-  run: async ({ privacy, limit, cursor }, ctx) => {
-    const page = await ctx.videos.list({ limit, cursor }, { privacy });
-    return page.cursor === null ? [...page.videos] : ctx.page([...page.videos], page.cursor);
-  },
+  run: async ({ privacy, limit, cursor }, ctx) =>
+    pageOut(ctx, await ctx.videos.list({ limit, cursor }, { privacy })),
   render: (listed) =>
     listed
       .map((video) =>

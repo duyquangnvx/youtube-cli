@@ -10,6 +10,7 @@ import {
   SECONDS_PER_HOUR,
   SECONDS_PER_MINUTE,
 } from "./numbers.ts";
+import type { ListedPage, PageRequest } from "./page.ts";
 import { youtube, youtubeErrors, type JsonObject } from "./youtube.ts";
 
 export const VideoId = z
@@ -206,27 +207,14 @@ const videoOf = ({
   return { ...fields, ...schedule };
 };
 
-const YOUTUBE_MAX_RESULTS = 50;
+const PAGE_SIZE = 50;
 
-const YoutubePlaylistItems = z.object({
-  nextPageToken: z.string().optional(),
-  items: z.array(z.object({ contentDetails: z.object({ videoId: VideoId }) })),
-});
+const YoutubeUpload = z.object({ contentDetails: z.object({ videoId: VideoId }) });
 
 const YoutubeVideos = z.object({ items: z.array(WholeVideo).default([]) });
 
-interface Page {
-  readonly limit: number;
-  readonly cursor: string | undefined;
-}
-
 interface Filter {
   readonly privacy: z.infer<typeof VideoPrivacy> | undefined;
-}
-
-interface VideoPage {
-  readonly videos: readonly VideoSummary[];
-  readonly cursor: string | null;
 }
 
 export const ScheduleEdit = z.discriminatedUnion("privacy", [
@@ -286,7 +274,7 @@ const partsOf = (
 type Lookup = FailOptions<z.ZodObject>["run"];
 
 export interface Videos {
-  readonly list: (page: Page, filter: Filter) => Promise<VideoPage>;
+  readonly list: (page: PageRequest, filter: Filter) => Promise<ListedPage<VideoSummary>>;
   readonly get: (id: VideoId, lookup?: Lookup) => Promise<Video>;
   readonly findMany: (ids: readonly string[]) => Promise<readonly Video[]>;
   readonly replace: (id: VideoId, edits: VideoEdits) => Promise<Video>;
@@ -323,35 +311,32 @@ export const videos = defineResource({
     return {
       list: async ({ limit, cursor }, { privacy }) => {
         const playlistId = await ctx.channels.uploadsPlaylistOfMine();
+        const walk = ctx.youtube.pages(
+          { path: "/playlistItems", query: { part: "contentDetails", playlistId } },
+          YoutubeUpload,
+          cursor,
+          { pageSize: PAGE_SIZE, scope: `uploads:${playlistId}` },
+        );
         const found: Video[] = [];
-        let read = 0;
-        let pageToken = cursor;
-        do {
-          const page = await ctx.youtube.get(
-            {
-              path: "/playlistItems",
-              query: {
-                part: "contentDetails",
-                playlistId,
-                maxResults: String(Math.min(limit - read, YOUTUBE_MAX_RESULTS)),
-                ...(pageToken === undefined ? {} : { pageToken }),
-              },
-            },
-            YoutubePlaylistItems,
-          );
-          read += page.items.length;
-          pageToken = page.nextPageToken;
-          const ids = page.items.map((item) => item.contentDetails.videoId);
-          if (ids.length === 0) break;
-          const byId = new Map((await byIds(ids)).map((video) => [video.id, video]));
-          found.push(...ids.flatMap((id) => byId.get(id) ?? []));
-        } while (pageToken !== undefined && read < limit);
-        return {
-          videos: found
+        const listed = (next: string | undefined): ListedPage<VideoSummary> => ({
+          items: found
             .filter((video) => privacy === undefined || video.privacy === privacy)
             .map(summaryOf),
-          cursor: pageToken ?? null,
-        };
+          cursor: next,
+        });
+        let read = 0;
+        for await (const page of walk) {
+          const ids = page.items
+            .slice(0, limit - read)
+            .map((upload) => upload.contentDetails.videoId);
+          read += ids.length;
+          const byId = new Map(
+            (ids.length === 0 ? [] : await byIds(ids)).map((video) => [video.id, video]),
+          );
+          found.push(...ids.flatMap((id) => byId.get(id) ?? []));
+          if (read >= limit) return listed(page.resumeAfter(ids.length));
+        }
+        return listed(undefined);
       },
       get: async (id, lookup) => videoOf(await wholeById(id, lookup)),
       findMany: async (ids) => (ids.length === 0 ? [] : byIds(ids)),
