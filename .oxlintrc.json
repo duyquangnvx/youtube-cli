@@ -9,6 +9,7 @@
     "boundaries/files": [
       { "pattern": "**/src/{main,cli}.ts", "category": "entry" },
       { "pattern": "**/src/commands/**/*.ts", "category": "command" },
+      { "pattern": "**/src/{youtube,google}.ts", "category": "transport" },
       { "pattern": "**/src/**/*.test.ts", "category": "test" }
     ]
   },
@@ -51,6 +52,15 @@
           {
             "from": { "file": { "categories": ["entry", "command", "test"] } },
             "allow": { "to": { "file": { "categories": ["command", "entry"] } } }
+          },
+          {
+            "from": { "file": { "categories": ["command"] } },
+            "disallow": { "to": { "file": { "categories": ["transport"] } } },
+            "message": "Commands cannot import the youtube transport or Google's shapes (ADR 0003, docs/adr/0003-google-shapes-live-in-resource-modules.md). Add the operation to the resource's module, such as src/videos.ts, and call it from the command."
+          },
+          {
+            "from": { "file": { "categories": ["test"] } },
+            "allow": { "to": { "file": { "categories": ["transport"] } } }
           }
         ]
       }
