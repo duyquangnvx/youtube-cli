@@ -1,52 +1,30 @@
-import { defineCommand, type ErrorCodes } from "@duyquangnvx/agentcli";
+import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import {
   CountedPlaylist,
-  CountedPlaylistResource,
-  countedPlaylistOf,
   Playlist,
   PlaylistItem,
-  PlaylistItemResource,
-  playlistItemOf,
-  playlistOf,
-  PlaylistResource,
+  playlists,
   Privacy,
+  type PlaylistEdits,
 } from "../playlists.ts";
-import { youtube } from "../youtube.ts";
+import { pageOut } from "../youtube.ts";
 
 const PAGE_LIMIT = 50;
-const PLAYLISTS = "/playlists";
+const EXAMPLE_ID = "PLxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
 
 const PlaylistId = z.string().min(1).describe("The Playlist id, PL…, from yt playlist list");
-
-const playlistErrors = {
-  PLAYLIST_NOT_FOUND: {
-    exit: "notFound",
-    description: "The Channel has no Playlist with that id; list them with yt playlist list.",
-  },
-} satisfies ErrorCodes;
-
-const notFound = (id: string): string => `GET ${PLAYLISTS}?id=${id} answered no Playlist.`;
-const NOT_FOUND_HINT = "Check the id with yt playlist list --account <channel>.";
 
 const list = defineCommand({
   description: "List the Channel's Playlists with id, title, description, privacy and item count.",
   input: z.object({}),
   output: z.array(CountedPlaylist),
   list: { limit: PAGE_LIMIT },
-  uses: { youtube },
-  run: async ({ limit, cursor }, ctx) => {
-    const page = await ctx.youtube.list(
-      { path: PLAYLISTS, query: { part: "snippet,status,contentDetails", mine: "true" } },
-      CountedPlaylistResource,
-      { limit, cursor },
-    );
-    const playlists = page.items.map(countedPlaylistOf);
-    return page.cursor === undefined ? playlists : ctx.page(playlists, page.cursor);
-  },
-  render: (playlists) =>
-    playlists
+  uses: { playlists },
+  run: async ({ limit, cursor }, ctx) => pageOut(ctx, await ctx.playlists.list({ limit, cursor })),
+  render: (found) =>
+    found
       .map(({ id, title, privacy, itemCount }) => `${id}  ${privacy}  ${itemCount} items  ${title}`)
       .join("\n"),
 });
@@ -58,17 +36,10 @@ const get = defineCommand({
   output: z.array(PlaylistItem),
   positionals: ["id"],
   list: { limit: PAGE_LIMIT },
-  uses: { youtube },
-  examples: [{ input: { id: "PLxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" } }],
-  run: async ({ id, limit, cursor }, ctx) => {
-    const page = await ctx.youtube.list(
-      { path: "/playlistItems", query: { part: "snippet", playlistId: id } },
-      PlaylistItemResource,
-      { limit, cursor },
-    );
-    const items = page.items.map(playlistItemOf);
-    return page.cursor === undefined ? items : ctx.page(items, page.cursor);
-  },
+  uses: { playlists },
+  examples: [{ input: { id: EXAMPLE_ID } }],
+  run: async ({ id, limit, cursor }, ctx) =>
+    pageOut(ctx, await ctx.playlists.items(id, { limit, cursor })),
   render: (items) =>
     items
       .map(({ id, position, videoId, title }) => `${position}  ${videoId}  ${title}  (${id})`)
@@ -86,18 +57,10 @@ const create = defineCommand({
   }),
   output: Playlist,
   effect: "write",
-  uses: { youtube },
+  uses: { playlists },
   examples: [{ input: { title: "Book one", privacy: "unlisted" } }],
-  plan: ({ title, description, privacy }) => ({ create: { title, description, privacy } }),
-  apply: async ({ create: { title, description, privacy } }, ctx) =>
-    playlistOf(
-      await ctx.youtube.send(
-        "POST",
-        { path: PLAYLISTS, query: { part: "snippet,status" } },
-        { snippet: { title, description }, status: { privacyStatus: privacy } },
-        PlaylistResource,
-      ),
-    ),
+  plan: (fields) => ({ create: fields }),
+  apply: ({ create: fields }, ctx) => ctx.playlists.create(fields),
 });
 
 const Edits = z.object({
@@ -105,11 +68,14 @@ const Edits = z.object({
   description: z.string().optional().describe("The new description; an empty one clears it"),
   privacy: Privacy.optional().describe("The new privacy: public, unlisted or private"),
 });
-type Edits = z.infer<typeof Edits>;
-type Edit<K extends keyof Edits> = { readonly from: Playlist[K]; readonly to: Playlist[K] };
-type Changes = { readonly [K in keyof Edits]?: Edit<K> };
 
-const changesOf = (before: Playlist, edits: Edits): Changes => ({
+type Change<K extends keyof PlaylistEdits> = {
+  readonly from: Playlist[K];
+  readonly to: Playlist[K];
+};
+type Changes = { readonly [K in keyof PlaylistEdits]?: Change<K> };
+
+const changesOf = (before: Playlist, edits: PlaylistEdits): Changes => ({
   ...(edits.title === undefined ? {} : { title: { from: before.title, to: edits.title } }),
   ...(edits.description === undefined
     ? {}
@@ -117,7 +83,11 @@ const changesOf = (before: Playlist, edits: Edits): Changes => ({
   ...(edits.privacy === undefined ? {} : { privacy: { from: before.privacy, to: edits.privacy } }),
 });
 
-const PlaylistLookup = z.object({ items: z.array(PlaylistResource).default([]) });
+const editsOf = ({ title, description, privacy }: Changes): PlaylistEdits => ({
+  title: title?.to,
+  description: description?.to,
+  privacy: privacy?.to,
+});
 
 const update = defineCommand({
   description:
@@ -131,47 +101,14 @@ const update = defineCommand({
   positionals: ["id"],
   effect: "write",
   target: "id",
-  uses: { youtube },
-  errors: playlistErrors,
-  examples: [
-    { input: { id: "PLxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", title: "Book one, read aloud" } },
-  ],
-  plan: async ({ id, ...edits }, ctx) => {
-    const {
-      items: [current],
-    } = await ctx.youtube.get(
-      { path: PLAYLISTS, query: { part: "snippet,status", id } },
-      PlaylistLookup,
-    );
-    if (current === undefined)
-      throw ctx.fail("PLAYLIST_NOT_FOUND", notFound(id), { hint: NOT_FOUND_HINT });
-    const before = playlistOf(current);
-    return {
-      id,
-      changes: changesOf(before, edits),
-      send: {
-        id,
-        snippet: {
-          ...current.snippet,
-          title: edits.title ?? before.title,
-          description: edits.description ?? before.description,
-        },
-        status: { ...current.status, privacyStatus: edits.privacy ?? before.privacy },
-      },
-    };
-  },
-  apply: async ({ send }, ctx) =>
-    playlistOf(
-      await ctx.youtube.send(
-        "PUT",
-        { path: PLAYLISTS, query: { part: "snippet,status" } },
-        send,
-        PlaylistResource,
-      ),
-    ),
+  uses: { playlists },
+  examples: [{ input: { id: EXAMPLE_ID, title: "Book one, read aloud" } }],
+  plan: async ({ id, ...edits }, ctx) => ({
+    id,
+    changes: changesOf(await ctx.playlists.find(id), edits),
+  }),
+  apply: ({ id, changes }, ctx) => ctx.playlists.replace(id, editsOf(changes)),
 });
-
-const CountedPlaylistLookup = z.object({ items: z.array(CountedPlaylistResource).default([]) });
 
 const remove = defineCommand({
   description:
@@ -181,22 +118,11 @@ const remove = defineCommand({
   positionals: ["id"],
   effect: "destructive",
   target: "id",
-  uses: { youtube },
-  errors: playlistErrors,
-  examples: [{ input: { id: "PLxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" } }],
-  plan: async ({ id }, ctx) => {
-    const {
-      items: [current],
-    } = await ctx.youtube.get(
-      { path: PLAYLISTS, query: { part: "snippet,status,contentDetails", id } },
-      CountedPlaylistLookup,
-    );
-    if (current === undefined)
-      throw ctx.fail("PLAYLIST_NOT_FOUND", notFound(id), { hint: NOT_FOUND_HINT });
-    return { delete: countedPlaylistOf(current) };
-  },
+  uses: { playlists },
+  examples: [{ input: { id: EXAMPLE_ID } }],
+  plan: async ({ id }, ctx) => ({ delete: await ctx.playlists.find(id) }),
   apply: async ({ delete: playlist }, ctx) => {
-    await ctx.youtube.delete({ path: PLAYLISTS, query: { id: playlist.id } });
+    await ctx.playlists.remove(playlist.id);
     return playlist;
   },
 });

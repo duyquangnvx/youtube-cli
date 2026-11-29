@@ -1,4 +1,10 @@
-import { defineResource, type CliError, type ErrorCodes } from "@duyquangnvx/agentcli";
+import {
+  defineResource,
+  type CliError,
+  type ErrorCodes,
+  type ListContext,
+  type Page,
+} from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { auth } from "./auth.ts";
@@ -122,15 +128,23 @@ interface YoutubeRequest {
   readonly query: Readonly<Record<string, string>>;
 }
 
-interface PageRequest {
+export interface PageRequest {
   readonly limit: number;
   readonly cursor: string | undefined;
 }
 
-interface Page<T> {
-  readonly items: readonly T[];
+export interface Paged<T> {
+  readonly items: T[];
   readonly cursor: string | undefined;
 }
+
+export const pageOut = <T>(
+  ctx: Pick<ListContext, "page">,
+  { items, cursor }: Paged<T>,
+): T[] | Page<T[]> => (cursor === undefined ? items : ctx.page(items, cursor));
+
+type Json = z.infer<ReturnType<typeof z.json>>;
+export type JsonObject = { readonly [field: string]: Json };
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
@@ -140,13 +154,9 @@ export interface Youtube {
     request: YoutubeRequest,
     item: z.ZodType<T>,
     page: PageRequest,
-  ) => Promise<Page<T>>;
-  readonly send: <T>(
-    method: "POST" | "PUT",
-    request: YoutubeRequest,
-    body: unknown,
-    schema: z.ZodType<T>,
-  ) => Promise<T>;
+  ) => Promise<Paged<T>>;
+  readonly post: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
+  readonly put: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly delete: (request: YoutubeRequest) => Promise<void>;
 }
 
@@ -180,7 +190,7 @@ export const youtube = defineResource({
     const exchange = async (
       method: Method,
       request: YoutubeRequest,
-      body: unknown,
+      body: JsonObject | undefined,
     ): Promise<Exchange> => {
       const url = new URL(`${DATA_API}${request.path}`);
       for (const [name, value] of Object.entries(request.query)) url.searchParams.set(name, value);
@@ -205,7 +215,7 @@ export const youtube = defineResource({
     const parsed = async <T>(
       method: Method,
       request: YoutubeRequest,
-      body: unknown,
+      body: JsonObject | undefined,
       schema: z.ZodType<T>,
     ): Promise<T> => {
       const { call, response } = await exchange(method, request, body);
@@ -235,7 +245,7 @@ export const youtube = defineResource({
       request: YoutubeRequest,
       item: z.ZodType<T>,
       { limit, cursor }: PageRequest,
-    ): Promise<Page<T>> => {
+    ): Promise<Paged<T>> => {
       const pageSchema = z.object({
         items: z.array(item).default([]),
         nextPageToken: z.string().optional(),
@@ -263,7 +273,8 @@ export const youtube = defineResource({
     return {
       get,
       list,
-      send: (method, request, body, schema) => parsed(method, request, body, schema),
+      post: (request, body, schema) => parsed("POST", request, body, schema),
+      put: (request, body, schema) => parsed("PUT", request, body, schema),
       delete: async (request) => {
         await exchange("DELETE", request, undefined);
       },

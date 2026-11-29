@@ -156,9 +156,14 @@ const CHAPTERS = [
   { id: "PI2", playlistId: "PLbook", position: 2, videoId: "vid-one", title: "Chapter 1" },
 ] as const;
 
+const OTHERS = { ...BOOK, id: "PLtheirs", channelId: "UCsomeoneelse000000000000" } as const;
+
 test("playlist get lists the Playlist items in order with their positions and Videos", async () => {
   const fake = await signedIn(cli, [ALICE], {
-    routes: { [`GET ${PLAYLIST_ITEMS}`]: [playlistItemList(CHAPTERS)] },
+    routes: {
+      [`GET ${PLAYLISTS}`]: [playlistList([BOOK])],
+      [`GET ${PLAYLIST_ITEMS}`]: [playlistItemList(CHAPTERS)],
+    },
   });
 
   const { exitCode, data } = await cli.run(["playlist", "get", "PLbook"], fake.options());
@@ -173,6 +178,7 @@ test("playlist get lists the Playlist items in order with their positions and Vi
 test("playlist get pages its Playlist items with a Cursor", async () => {
   const fake = await signedIn(cli, [ALICE], {
     routes: {
+      [`GET ${PLAYLISTS}`]: [playlistList([BOOK]), playlistList([BOOK])],
       [`GET ${PLAYLIST_ITEMS}`]: [
         playlistItemList(CHAPTERS.slice(0, 2), { nextPageToken: "CAIQAA" }),
         playlistItemList(CHAPTERS.slice(2)),
@@ -196,24 +202,29 @@ test("playlist get pages its Playlist items with a Cursor", async () => {
   });
 });
 
-test("playlist get of a Playlist YouTube does not know fails YOUTUBE_NOT_FOUND", async () => {
-  const fake = await signedIn(cli, [ALICE], {
-    routes: {
-      [`GET ${PLAYLIST_ITEMS}`]: [
-        googleError({ httpCode: 404, reason: "playlistNotFound", message: "No such playlist." }),
-      ],
-    },
-  });
+test.each([
+  ["YouTube does not know", "PLgone", playlistList([])],
+  ["is another Channel's", OTHERS.id, playlistList([OTHERS])],
+])(
+  "playlist get of a Playlist that %s fails PLAYLIST_NOT_FOUND without reading items",
+  async (_case, id, lookup) => {
+    const fake = await signedIn(cli, [ALICE], { routes: { [`GET ${PLAYLISTS}`]: [lookup] } });
 
-  const { exitCode, error } = await cli.run(["playlist", "get", "PLgone"], fake.options());
+    const { exitCode, error } = await cli.run(["playlist", "get", id], fake.options());
 
-  expect(exitCode).toBe(3);
-  expect(error?.code).toBe("YOUTUBE_NOT_FOUND");
-});
+    expect(exitCode).toBe(3);
+    expect(error?.code).toBe("PLAYLIST_NOT_FOUND");
+    expect(error?.message).toContain(id);
+    expect(routeOf(fake.requests.at(-1))).toBe(`GET ${PLAYLISTS}`);
+  },
+);
 
 test("on a terminal playlist get prints each position with its Video", async () => {
   const fake = await signedIn(cli, [ALICE], {
-    routes: { [`GET ${PLAYLIST_ITEMS}`]: [playlistItemList(CHAPTERS.slice(0, 2))] },
+    routes: {
+      [`GET ${PLAYLISTS}`]: [playlistList([BOOK])],
+      [`GET ${PLAYLIST_ITEMS}`]: [playlistItemList(CHAPTERS.slice(0, 2))],
+    },
   });
 
   const { stdout } = await cli.run(["playlist", "get", "PLbook"], {
@@ -314,7 +325,7 @@ test("playlist create without --account fails ACCOUNT_REQUIRED even with one Cha
 test("playlist update --title sends the title and keeps the description, privacy and language", async () => {
   const fake = await signedIn(cli, [ALICE], {
     routes: {
-      [`GET ${PLAYLISTS}`]: [playlistList([BOOK])],
+      [`GET ${PLAYLISTS}`]: [playlistList([BOOK]), playlistList([BOOK])],
       [`PUT ${PLAYLISTS}`]: [playlistAnswer({ ...BOOK, title: "Book one, read aloud" })],
     },
   });
@@ -333,7 +344,7 @@ test("playlist update --title sends the title and keeps the description, privacy
   });
   const [read, write] = fake.requests.slice(-2);
   expect(routeOf(read)).toBe(`GET ${PLAYLISTS}`);
-  expect(queryOf(read?.url)).toEqual({ part: "snippet,status", id: "PLbook" });
+  expect(queryOf(read?.url)).toEqual({ part: "snippet,status,contentDetails", id: "PLbook" });
   expect(routeOf(write)).toBe(`PUT ${PLAYLISTS}`);
   expect(queryOf(write?.url)).toEqual({ part: "snippet,status" });
   expect(bodyOf(write)).toMatchObject({
@@ -344,6 +355,27 @@ test("playlist update --title sends the title and keeps the description, privacy
       defaultLanguage: BOOK.defaultLanguage,
     },
     status: { privacyStatus: BOOK.privacy },
+  });
+});
+
+test("playlist update keeps the fields of each part it does not change, as YouTube replaces whole parts", async () => {
+  const kept = { ...BOOK, tags: ["audiobook", "vi"], podcastStatus: "enabled" } as const;
+  const fake = await signedIn(cli, [ALICE], {
+    routes: {
+      [`GET ${PLAYLISTS}`]: [playlistList([kept]), playlistList([kept])],
+      [`PUT ${PLAYLISTS}`]: [playlistAnswer({ ...kept, privacy: "public" })],
+    },
+  });
+
+  const { exitCode } = await cli.run(
+    ["playlist", "update", "PLbook", "--account", ALICE.handle, "--privacy", "public"],
+    fake.options(),
+  );
+
+  expect(exitCode).toBe(0);
+  expect(bodyOf(fake.requests.at(-1))).toMatchObject({
+    snippet: { title: BOOK.title, tags: ["audiobook", "vi"] },
+    status: { privacyStatus: "public", podcastStatus: "enabled" },
   });
 });
 
@@ -369,7 +401,7 @@ test("playlist update --dry-run shows each changed field's old and new value and
   );
 
   expect(exitCode).toBe(0);
-  expect(data).toMatchObject({
+  expect(data).toEqual({
     id: "PLbook",
     changes: {
       description: { from: BOOK.description, to: "" },
@@ -393,20 +425,72 @@ test("playlist update with no field to change fails INVALID_INPUT without a requ
   expect(fake.requests).toHaveLength(sent);
 });
 
-test("playlist update of a Playlist the Channel does not have fails PLAYLIST_NOT_FOUND", async () => {
+test.each([
+  ["update", "YouTube does not know", "PLgone", playlistList([]), ["--title", "x"]],
+  ["update", "is another Channel's", OTHERS.id, playlistList([OTHERS]), ["--title", "x"]],
+  ["delete", "YouTube does not know", "PLgone", playlistList([]), ["--confirm", "PLgone"]],
+  ["delete", "is another Channel's", OTHERS.id, playlistList([OTHERS]), ["--confirm", OTHERS.id]],
+])(
+  "playlist %s of a Playlist that %s fails PLAYLIST_NOT_FOUND, dry run included, and changes nothing",
+  async (verb, _case, id, lookup, flags) => {
+    const fake = await signedIn(cli, [ALICE], {
+      routes: { [`GET ${PLAYLISTS}`]: [lookup, lookup] },
+    });
+
+    for (const dryRun of [["--dry-run"], []]) {
+      const { exitCode, error } = await cli.run(
+        ["playlist", verb, id, "--account", ALICE.handle, ...flags, ...dryRun],
+        fake.options(),
+      );
+
+      expect(exitCode).toBe(3);
+      expect(error?.code).toBe("PLAYLIST_NOT_FOUND");
+      expect(error?.message).toContain(id);
+      expect(fake.requests.at(-1)?.method).toBe("GET");
+    }
+  },
+);
+
+test.each([
+  ["update", "PUT", ["--title", "x"]],
+  ["delete", "DELETE", ["--confirm", BOOK.id]],
+])(
+  "playlist %s that YouTube refuses with playlistForbidden fails YOUTUBE_FORBIDDEN",
+  async (verb, method, flags) => {
+    const fake = await signedIn(cli, [ALICE], {
+      routes: {
+        [`GET ${PLAYLISTS}`]: [playlistList([BOOK]), playlistList([BOOK])],
+        [`${method} ${PLAYLISTS}`]: [
+          googleError({ httpCode: 403, reason: "playlistForbidden", message: "Forbidden." }),
+        ],
+      },
+    });
+
+    const { exitCode, error } = await cli.run(
+      ["playlist", verb, BOOK.id, "--account", ALICE.handle, ...flags],
+      fake.options(),
+    );
+
+    expect(exitCode).toBe(5);
+    expect(error?.code).toBe("YOUTUBE_FORBIDDEN");
+    expect(error?.details).toMatchObject({ httpCode: 403, reason: "playlistForbidden" });
+    expect(error?.message).toContain(`${method} /playlists`);
+  },
+);
+
+test("a write YouTube answers with a body yt cannot read fails YOUTUBE_INVALID naming the call", async () => {
   const fake = await signedIn(cli, [ALICE], {
-    routes: { [`GET ${PLAYLISTS}`]: [playlistList([])] },
+    routes: { [`POST ${PLAYLISTS}`]: [{ body: { id: 7 } }] },
   });
 
   const { exitCode, error } = await cli.run(
-    ["playlist", "update", "PLgone", "--account", ALICE.handle, "--title", "x"],
+    ["playlist", "create", "--account", ALICE.handle, "--title", "Book two"],
     fake.options(),
   );
 
-  expect(exitCode).toBe(3);
-  expect(error?.code).toBe("PLAYLIST_NOT_FOUND");
-  expect(error?.message).toContain("PLgone");
-  expect(fake.requests.at(-1)?.method).toBe("GET");
+  expect(exitCode).toBe(1);
+  expect(error?.code).toBe("YOUTUBE_INVALID");
+  expect(error?.message).toContain("POST /playlists");
 });
 
 test("playlist delete without --confirm fails CONFIRMATION_REQUIRED without a request", async () => {

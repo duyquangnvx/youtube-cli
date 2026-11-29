@@ -1,41 +1,75 @@
+import type { z } from "zod";
+
+import type { Privacy } from "../playlists.ts";
 import type { GoogleAnswer } from "./google.ts";
+import { ALICE } from "./signed-in.ts";
 
 export const PLAYLISTS = "https://www.googleapis.com/youtube/v3/playlists";
 export const PLAYLIST_ITEMS = "https://www.googleapis.com/youtube/v3/playlistItems";
 
-type Privacy = "public" | "unlisted" | "private";
-
 export interface PlaylistFixture {
   readonly id: string;
+  readonly channelId?: string;
   readonly title?: string;
   readonly description?: string;
-  readonly privacy?: Privacy;
+  readonly privacy?: z.infer<typeof Privacy>;
   readonly itemCount?: number;
   readonly defaultLanguage?: string;
+  readonly tags?: readonly string[];
+  readonly podcastStatus?: "enabled" | "disabled";
+}
+
+interface PlaylistBody {
+  readonly kind: "youtube#playlist";
+  readonly etag: string;
+  readonly id: string;
+  readonly snippet: {
+    readonly publishedAt: string;
+    readonly channelId: string;
+    readonly title: string;
+    readonly description: string;
+    readonly thumbnails: { readonly default: { readonly url: string } };
+    readonly channelTitle: string;
+    readonly defaultLanguage?: string;
+    readonly tags?: readonly string[];
+    readonly localized: { readonly title: string; readonly description: string };
+  };
+  readonly status: {
+    readonly privacyStatus: z.infer<typeof Privacy>;
+    readonly podcastStatus?: "enabled" | "disabled";
+  };
+  readonly contentDetails: { readonly itemCount: number };
 }
 
 const playlistResource = ({
   id,
+  channelId = ALICE.id,
   title = `Playlist ${id}`,
   description = "",
   privacy = "private",
   itemCount = 0,
   defaultLanguage,
-}: PlaylistFixture) => ({
+  tags,
+  podcastStatus,
+}: PlaylistFixture): PlaylistBody => ({
   kind: "youtube#playlist",
   etag: `etag-${id}`,
   id,
   snippet: {
     publishedAt: "2026-11-01T00:00:00Z",
-    channelId: "UCalice000000000000000000",
+    channelId,
     title,
     description,
     thumbnails: { default: { url: "https://i.ytimg.com/img/no_thumbnail.jpg" } },
     channelTitle: "Alice Reads",
     ...(defaultLanguage === undefined ? {} : { defaultLanguage }),
+    ...(tags === undefined ? {} : { tags }),
     localized: { title, description },
   },
-  status: { privacyStatus: privacy },
+  status: {
+    privacyStatus: privacy,
+    ...(podcastStatus === undefined ? {} : { podcastStatus }),
+  },
   contentDetails: { itemCount },
 });
 

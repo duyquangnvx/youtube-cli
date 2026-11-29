@@ -6,7 +6,7 @@ A Playlist is an ordered list of Videos on a Channel. Each position in it is a P
 
 `yt playlist list` lists the Channel's Playlists, each with `id`, `title`, `description`, `privacy` (`public`, `unlisted` or `private`) and `itemCount`.
 
-`yt playlist get <id>` lists a Playlist's Playlist items in order. Each has its own `id` (the Playlist item, not the Video), `playlistId`, `position` counting from 0, `videoId` and the Video's `title`. A Video the Channel can no longer see shows as `Deleted video` or `Private video`.
+`yt playlist get <id>` lists a Playlist's Playlist items in order. Each has its own `id` (the Playlist item, not the Video), `playlistId`, `position` counting from 0, `videoId` and the Video's `title`.
 
 Both are List Commands: they return up to `--limit` entries (50 by default), and while more remain the last stderr line is `{"next":{"command":"...","cursor":"..."}}`. Run `next.command` as it is for the next page. A `--cursor` YouTube does not know fails `YOUTUBE_INVALID_VALUE` with `details.reason` `invalidPageToken`.
 
@@ -16,8 +16,8 @@ Both are List Commands: they return up to `--limit` entries (50 by default), and
 - `yt playlist update <id>` changes `--title`, `--description` or `--privacy`, at least one of them. Every field not passed is kept as it is, the Playlist's language included. `--description ""` clears the description.
 - `yt playlist delete <id> --confirm <id>` deletes the Playlist and returns what it was. Its Videos stay on the Channel. Without `--confirm`, or with one naming another Playlist, it fails `CONFIRMATION_REQUIRED` or `CONFIRMATION_MISMATCH` (exit 2) and changes nothing.
 
-Every one takes `--dry-run`, which changes nothing. It prints what would happen: for `update`, `changes` gives each field passed with its `from` and `to`, and `send` what would be sent. The last stderr line names the call that makes the change; for `delete` it carries the `--confirm`.
+Every one takes `--dry-run`, which changes nothing. It prints what would happen: for `create` the fields it would send, for `update` `{id, changes}`, where `changes` gives each field passed with its `from` and `to`, and for `delete` the Playlist it would delete. The last stderr line names the call that makes the change; for `delete` it carries the `--confirm`.
 
-`PLAYLIST_NOT_FOUND` (exit 3) means the Channel has no Playlist with that id: list the Playlists again. `YOUTUBE_FORBIDDEN` with `details.reason` `playlistForbidden` means the Playlist is not the Channel's to change.
+`get`, `update` and `delete` act only on the Channel's own Playlists. `PLAYLIST_NOT_FOUND` (exit 3) means the Channel named with `--account` has no Playlist with that id: YouTube knows none, or the Playlist belongs to another Channel. A dry run fails the same way, so it never promises a change the real run cannot make. List the Channel's Playlists again, or check `--account`. `YOUTUBE_FORBIDDEN` (exit 5) with `details.reason` `playlistForbidden` means YouTube refused the change itself.
 
-Each create, update or delete costs YouTube about 50 units of the day's 10,000; a list or get page costs 1.
+Each create, update or delete costs YouTube about 50 units of the day's 10,000; a `list` page costs 1, a `get` page 2, and `update` and `delete` also read the Playlist first for 1 or 2.
