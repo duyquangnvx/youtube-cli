@@ -362,6 +362,10 @@ export const youtube = defineResource({
     ): Promise<T> =>
       read(await exchange({ kind: "api", api, request }, method, jsonBody(body)), schema);
 
+    const bare = async (method: "POST" | "DELETE", request: YoutubeRequest): Promise<void> => {
+      await exchange({ kind: "api", api: DATA_API, request }, method, NONE);
+    };
+
     const get = <T>(request: YoutubeRequest, schema: z.ZodType<T>): Promise<T> =>
       parsed(DATA_API, "GET", request, undefined, schema);
 
@@ -436,12 +440,8 @@ export const youtube = defineResource({
       pages,
       post: (request, body, schema) => parsed(DATA_API, "POST", request, body, schema),
       put: (request, body, schema) => parsed(DATA_API, "PUT", request, body, schema),
-      postNoContent: async (request) => {
-        await exchange({ kind: "api", api: DATA_API, request }, "POST", NONE);
-      },
-      delete: async (request) => {
-        await exchange({ kind: "api", api: DATA_API, request }, "DELETE", NONE);
-      },
+      postNoContent: (request) => bare("POST", request),
+      delete: (request) => bare("DELETE", request),
       report: (query, schema) =>
         parsed(ANALYTICS_API, "GET", { path: "/reports", query }, undefined, schema),
       upload: async (upload) => {

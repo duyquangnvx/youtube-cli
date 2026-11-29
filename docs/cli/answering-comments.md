@@ -2,7 +2,7 @@
 
 `yt comment reply`, `yt comment moderate` and `yt comment delete` act on one Comment as the Channel, so each needs `--account`. Take the Comment's id from `yt comment list` or `yt comment replies` ([comments.md](comments.md)). Each first reads the Comment (1 quota unit) and fails `YOUTUBE_NOT_FOUND` (exit 3) when YouTube has none with that id; the write itself costs 50 units. `--dry-run` prints the Comment as `yt` reads it and what would change, and writes nothing, so a batch of answers can be reviewed first. `yt comment <command> --help` gives every flag and Error Code.
 
-The Comment these commands print has the fields `comment list` gives, without `replyCount` and `channelReplied`. YouTube's answer to a single Comment carries no `videoId` and usually no status, so both are often `null` here.
+The Comment these commands print has the fields `comment list` gives, without `replyCount` and `channelReplied`. YouTube's answer to a single Comment read by its id carries no `videoId` and never a status ([Google's `comments` resource](https://developers.google.com/youtube/v3/docs/comments#snippet.moderationStatus): `moderationStatus` is not set for a request with the `id` filter), so the Comment read before a write has `videoId` and `status` `null`.
 
 ## Replying
 
@@ -12,11 +12,13 @@ YouTube refuses an empty or too long text, or invalid custom emoji, with `YOUTUB
 
 ## Moderating
 
-`yt comment moderate <comment> --publish --account <channel>` clears a Held Comment for viewers. `--reject` hides a Comment and its replies from viewers. `--ban-author`, only with `--reject`, also rejects every Comment its author posts on the Channel from then on. Exactly one of `--publish` or `--reject` is required; `--ban-author` without `--reject` fails `INVALID_INPUT` (exit 2) before any request. Nothing is rejected or banned unless the flag says so. The Comment is printed with the status it now has. When `yt` reads that the Comment already has the status asked for, and `--ban-author` is not passed, it writes nothing and says so on stderr.
+`yt comment moderate <comment> --publish --account <channel>` clears a Held Comment for viewers. `--reject` hides a Comment and its replies from viewers. `--ban-author`, only with `--reject`, also rejects every Comment its author posts on the Channel from then on. Exactly one of `--publish` or `--reject` is required; `--ban-author` without `--reject` fails `INVALID_INPUT` (exit 2) before any request. Nothing is rejected or banned unless the flag says so. The Comment is printed with the status it now has.
 
-`--dry-run` prints `{ comment, to, banAuthor }`: the Comment with the status YouTube gives it now, the status it would get, and whether its author would be banned.
+A reject is undone with `--publish`. A ban is not: the API has no unban, so `yt` cannot lift it; the user lifts it in YouTube Studio. Ban an author only when the user asked for it.
 
-Reject with care. When the Comment is `published`, or YouTube gives it no status, which it usually does when reading one Comment, `moderate --reject` writes a warning on stderr that viewers may see it now. A `comment list --held` entry with `status: null` may be a published top-level Comment standing in for a held reply `yt` never saw ([comments.md](comments.md#listing-comments)): reject it, or ban its author, only when the user asked to hide that Comment.
+`--dry-run` prints `{ comment, moderation }`: the Comment, and `moderation`, `{ to: "published" }` or `{ to: "rejected", banAuthor }`.
+
+Reject with care: `yt` cannot tell from the Comment whether it is held or published, so take its status from `comment list`. A `comment list --held` entry with `status: null` may be a published top-level Comment standing in for a held reply `yt` never saw ([comments.md](comments.md#listing-comments)): reject it, or ban its author, only when the user asked to hide that Comment.
 
 Only Comments on the Channel's own Videos can be moderated; YouTube refuses others with `forbidden` as `YOUTUBE_FORBIDDEN` (exit 5). YouTube moderates the Channel's own Comments too.
 

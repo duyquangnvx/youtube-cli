@@ -120,12 +120,9 @@ interface ThreadQuery {
   readonly unanswered: boolean;
 }
 
-export type Verdict = Extract<ModerationStatus, "published" | "rejected">;
-
-interface Moderation {
-  readonly to: Verdict;
-  readonly banAuthor: boolean;
-}
+export type Moderation =
+  | { readonly to: "published" }
+  | { readonly to: "rejected"; readonly banAuthor: boolean };
 
 export interface Comments {
   readonly threads: (query: ThreadQuery, page: PageRequest) => Promise<YoutubePage<ListedComment>>;
@@ -141,7 +138,7 @@ interface Replies {
   readonly channelReplied: boolean;
 }
 
-const isByChannel = (channelId: string, comment: Comment): boolean =>
+export const isByChannel = (channelId: string, comment: Comment): boolean =>
   comment.author.channelId === channelId;
 
 const commentOf = ({ id, snippet }: CommentResource): Comment => ({
@@ -355,10 +352,14 @@ export const comments = defineResource({
           CommentResource,
         ),
       ),
-    moderate: (id, { to, banAuthor }) =>
+    moderate: (id, moderation) =>
       ctx.youtube.postNoContent({
         path: "/comments/setModerationStatus",
-        query: { id, moderationStatus: to, ...(banAuthor ? { banAuthor: "true" } : {}) },
+        query: {
+          id,
+          moderationStatus: moderation.to,
+          ...(moderation.to === "rejected" && moderation.banAuthor ? { banAuthor: "true" } : {}),
+        },
       }),
     remove: (id) => ctx.youtube.delete({ path: "/comments", query: { id } }),
   }),

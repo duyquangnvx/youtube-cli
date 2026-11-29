@@ -20,7 +20,6 @@ const VIEWERS: CommentFixture = {
   authorName: "Viewer One",
   text: "Loved chapter 3",
   videoId: "vid1",
-  moderationStatus: "heldForReview",
 };
 
 const OWN: CommentFixture = {
@@ -30,7 +29,6 @@ const OWN: CommentFixture = {
   text: "Thanks for listening",
   videoId: "vid1",
   parentId: "Ugx1",
-  moderationStatus: "published",
 };
 
 const lookup = (comment: CommentFixture | undefined): GoogleAnswer =>
@@ -107,7 +105,7 @@ test("comment reply --dry-run shows the Comment answered and the text, and sends
       publishedAt: "2026-11-20T08:00:00Z",
       updatedAt: "2026-11-20T08:00:00Z",
       likeCount: 0,
-      status: "heldForReview",
+      status: null,
     },
     text: "Thank you!",
   });
@@ -162,7 +160,7 @@ test.each([
   expect(fake.requests).toHaveLength(sent);
 });
 
-test("comment moderate --dry-run shows the Comment, its status now and the one it gets, and sends no write", async () => {
+test("comment moderate --dry-run shows the Comment and the moderation it would get, and sends no write", async () => {
   const fake = await signedIn(cli, [ALICE], { routes: { [`GET ${COMMENTS}`]: [lookup(VIEWERS)] } });
 
   const { exitCode, data, dryRun } = await cli.run(
@@ -181,43 +179,10 @@ test("comment moderate --dry-run shows the Comment, its status now and the one i
 
   expect(exitCode).toBe(0);
   expect(data).toMatchObject({
-    comment: { id: "Ugx1", status: "heldForReview", author: { channelId: VIEWER } },
-    to: "rejected",
-    banAuthor: true,
+    comment: { id: "Ugx1", author: { channelId: VIEWER } },
+    moderation: { to: "rejected", banAuthor: true },
   });
   expect(dryRun?.command).toContain("--reject --ban-author");
-  expect(writes(fake.requests)).toEqual([]);
-});
-
-test("comment moderate --reject of a published Comment warns that viewers can see it", async () => {
-  const published = { ...VIEWERS, moderationStatus: "published" } as const;
-  const fake = await signedIn(cli, [ALICE], {
-    routes: { [`GET ${COMMENTS}`]: [lookup(published)] },
-  });
-
-  const { exitCode, stderr } = await cli.run(
-    ["comment", "moderate", "Ugx1", "--reject", "--account", ALICE.handle, "--dry-run"],
-    fake.options(),
-  );
-
-  expect(exitCode).toBe(0);
-  expect(stderr).toContain("Comment Ugx1 is published");
-});
-
-test("comment moderate to the status the Comment already has writes nothing", async () => {
-  const published = { ...VIEWERS, moderationStatus: "published" } as const;
-  const fake = await signedIn(cli, [ALICE], {
-    routes: { [`GET ${COMMENTS}`]: [lookup(published)] },
-  });
-
-  const { exitCode, data, stderr } = await cli.run(
-    ["comment", "moderate", "Ugx1", "--publish", "--account", ALICE.handle],
-    fake.options(),
-  );
-
-  expect(exitCode).toBe(0);
-  expect(data).toMatchObject({ id: "Ugx1", status: "published" });
-  expect(stderr).toContain("already published");
   expect(writes(fake.requests)).toEqual([]);
 });
 

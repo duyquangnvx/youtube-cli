@@ -2,7 +2,7 @@ import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { channels } from "../channel.ts";
-import { Comment, CommentId, comments, type Verdict } from "../comments.ts";
+import { Comment, CommentId, comments, isByChannel, type Moderation } from "../comments.ts";
 import { commentText } from "./comment.ts";
 
 const EXAMPLE_ID = "UgzQ8f2xYk1example";
@@ -29,18 +29,6 @@ const reply = defineCommand({
   render: (posted) => commentText(posted),
 });
 
-const unchanged = (comment: Comment, to: Verdict, banAuthor: boolean): boolean =>
-  comment.status === to && !banAuthor;
-
-const rejectWarning = (comment: Comment): string | undefined => {
-  const ask = "Reject it only when the user asked to hide this Comment.";
-  if (comment.status === "published")
-    return `Comment ${comment.id} is published, so viewers see it now: rejecting hides it from them. ${ask}`;
-  if (comment.status === null)
-    return `YouTube gives no status for Comment ${comment.id}, so viewers may see it now: rejecting hides it from them. ${ask}`;
-  return undefined;
-};
-
 const moderate = defineCommand({
   description:
     "Publish a Held Comment, or reject a Comment to hide it and its replies from viewers, optionally banning its author.",
@@ -56,7 +44,7 @@ const moderate = defineCommand({
         .boolean()
         .default(false)
         .describe(
-          "With --reject only: also reject every Comment its author posts on the Channel from now on",
+          "With --reject only: also reject every Comment its author posts on the Channel from now on; yt cannot lift a ban",
         ),
     })
     .refine(({ publish, reject }) => publish !== reject, {
@@ -79,18 +67,12 @@ const moderate = defineCommand({
     },
   ],
   plan: async ({ comment: id, publish, banAuthor }, ctx) => {
-    const comment = await ctx.comments.find(id);
-    const to: Verdict = publish ? "published" : "rejected";
-    const warning = to === "rejected" ? rejectWarning(comment) : undefined;
-    if (unchanged(comment, to, banAuthor))
-      ctx.log(`Comment ${id} is already ${to}, so there is nothing to write.`);
-    else if (warning !== undefined) ctx.log(warning);
-    return { comment, to, banAuthor };
+    const moderation: Moderation = publish ? { to: "published" } : { to: "rejected", banAuthor };
+    return { comment: await ctx.comments.find(id), moderation };
   },
-  apply: async ({ comment, to, banAuthor }, ctx) => {
-    if (!unchanged(comment, to, banAuthor))
-      await ctx.comments.moderate(comment.id, { to, banAuthor });
-    return { ...comment, status: to };
+  apply: async ({ comment, moderation }, ctx) => {
+    await ctx.comments.moderate(comment.id, moderation);
+    return { ...comment, status: moderation.to };
   },
   render: (moderated) => commentText(moderated),
 });
@@ -114,7 +96,7 @@ const remove = defineCommand({
   examples: [{ input: { comment: EXAMPLE_ID } }],
   plan: async ({ comment: id }, ctx) => {
     const [comment, channelId] = await Promise.all([ctx.comments.find(id), ctx.channels.myId()]);
-    if (comment.author.channelId !== channelId)
+    if (!isByChannel(channelId, comment))
       throw ctx.fail(
         "COMMENT_NOT_OWN",
         `Comment ${id} is not the Channel's: only the Channel's own Comments can be deleted.`,
