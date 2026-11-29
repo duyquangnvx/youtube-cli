@@ -7,25 +7,17 @@ import {
   PLAYLIST_ITEMS,
   playlistItemAnswer,
   playlistItemList,
+  playlistItemStore,
   playlistList,
   PLAYLISTS,
 } from "../testing/playlists.ts";
+import { bodyOf, queryOf, routeOf } from "../testing/requests.ts";
 import { ALICE, signedIn } from "../testing/signed-in.ts";
-
-const queryOf = (url: URL | undefined): Readonly<Record<string, string>> =>
-  Object.fromEntries(url?.searchParams ?? []);
-
-const routeOf = (request: { readonly method: string; readonly url: URL } | undefined): string =>
-  `${request?.method} ${request?.url.origin}${request?.url.pathname}`;
-
-const bodyOf = (request: { readonly body: string | undefined } | undefined): unknown =>
-  request?.body === undefined ? undefined : JSON.parse(request.body);
 
 const BOOK = { id: "PLbook", title: "Book one", itemCount: 2 } as const;
 const OTHERS = { id: "PLtheirs", channelId: "UCsomeoneelse000000000000" } as const;
 
 const FIRST = { id: "PI1", playlistId: BOOK.id, position: 0, videoId: "vid-one" } as const;
-const AGAIN = { id: "PI2", playlistId: BOOK.id, position: 1, videoId: "vid-one" } as const;
 const SECOND = { id: "PI2", playlistId: BOOK.id, position: 1, videoId: "vid-two" } as const;
 
 const ADD = ["playlist", "item", "add", BOOK.id, "vid-one", "--account", ALICE.handle];
@@ -89,32 +81,36 @@ test("playlist item add --position puts the Video at that place", async () => {
 });
 
 test("adding the same Video twice gives two Playlist items, and removing one leaves the other", async () => {
+  const store = playlistItemStore();
   const fake = await signedIn(cli, [ALICE], {
-    routes: {
-      [`GET ${PLAYLISTS}`]: lookups(4, () => playlistList([BOOK])),
-      [`POST ${PLAYLIST_ITEMS}`]: [playlistItemAnswer(FIRST), playlistItemAnswer(AGAIN)],
-      [`GET ${PLAYLIST_ITEMS}`]: [playlistItemList([FIRST]), playlistItemList([AGAIN])],
-      [`DELETE ${PLAYLIST_ITEMS}`]: [noContent],
-    },
+    routes: { [`GET ${PLAYLISTS}`]: () => playlistList([BOOK]), ...store.routes },
   });
 
   const first = await cli.run(ADD, fake.options());
   const again = await cli.run(ADD, fake.options());
 
-  expect(first.data).toMatchObject({ id: "PI1", videoId: "vid-one" });
-  expect(again.data).toMatchObject({ id: "PI2", videoId: "vid-one" });
+  expect(first.data).toMatchObject({ id: "PInew1", position: 0, videoId: "vid-one" });
+  expect(again.data).toMatchObject({ id: "PInew2", position: 1, videoId: "vid-one" });
 
-  const removed = await cli.run([...REMOVE, "--confirm", "PI1"], fake.options());
+  const removed = await cli.run(
+    ["playlist", "item", "remove", "PInew1", "--account", ALICE.handle, "--confirm", "PInew1"],
+    fake.options(),
+  );
 
   expect(removed.exitCode).toBe(0);
-  expect(removed.data).toEqual({ ...FIRST, title: "Video vid-one" });
-  const call = fake.requests.at(-1);
-  expect(routeOf(call)).toBe(`DELETE ${PLAYLIST_ITEMS}`);
-  expect(queryOf(call?.url)).toEqual({ id: "PI1" });
+  expect(removed.data).toMatchObject({ id: "PInew1", videoId: "vid-one" });
 
   const left = await cli.run(["playlist", "get", BOOK.id], fake.options());
 
-  expect(left.data).toEqual([{ ...AGAIN, title: "Video vid-one" }]);
+  expect(left.data).toEqual([
+    {
+      id: "PInew2",
+      playlistId: BOOK.id,
+      position: 0,
+      videoId: "vid-one",
+      title: "Video vid-one",
+    },
+  ]);
 });
 
 test("playlist item add --dry-run shows the Playlist and Video and adds nothing", async () => {
@@ -145,6 +141,7 @@ test("playlist item add to another Channel's Playlist fails PLAYLIST_NOT_FOUND a
 
   expect(exitCode).toBe(3);
   expect(error?.code).toBe("PLAYLIST_NOT_FOUND");
+  expect(error?.hint).toContain("may not show yet: re-run the same call in a few seconds");
   expect(fake.requests.map(routeOf)).not.toContain(`POST ${PLAYLIST_ITEMS}`);
 });
 
@@ -212,6 +209,7 @@ test.each([
     expect(exitCode).toBe(3);
     expect(error?.code).toBe("PLAYLIST_ITEM_NOT_FOUND");
     expect(error?.message).toContain("PI1");
+    expect(error?.hint).toContain("may not show yet: re-run the same call in a few seconds");
   },
 );
 
@@ -268,17 +266,9 @@ test.each([
 );
 
 test("playlist item move re-sends the item's whole snippet at the new position, and playlist get shows the new order", async () => {
-  const moved = { ...SECOND, position: 0 };
+  const store = playlistItemStore([FIRST, SECOND]);
   const fake = await signedIn(cli, [ALICE], {
-    routes: {
-      [`GET ${PLAYLIST_ITEMS}`]: [
-        playlistItemList([SECOND]),
-        playlistItemList([SECOND]),
-        playlistItemList([moved, { ...FIRST, position: 1 }]),
-      ],
-      [`GET ${PLAYLISTS}`]: lookups(3, () => playlistList([BOOK])),
-      [`PUT ${PLAYLIST_ITEMS}`]: [playlistItemAnswer(moved)],
-    },
+    routes: { [`GET ${PLAYLISTS}`]: () => playlistList([BOOK]), ...store.routes },
   });
 
   const { exitCode, data } = await cli.run(
@@ -287,7 +277,7 @@ test("playlist item move re-sends the item's whole snippet at the new position, 
   );
 
   expect(exitCode).toBe(0);
-  expect(data).toEqual({ ...moved, title: "Video vid-two" });
+  expect(data).toMatchObject({ id: "PI2", position: 0, videoId: "vid-two" });
   const call = fake.requests.at(-1);
   expect(routeOf(call)).toBe(`PUT ${PLAYLIST_ITEMS}`);
   expect(queryOf(call?.url)).toEqual({ part: "snippet" });
@@ -305,8 +295,8 @@ test("playlist item move re-sends the item's whole snippet at the new position, 
   const order = await cli.run(["playlist", "get", BOOK.id], fake.options());
 
   expect(order.data).toMatchObject([
-    { id: "PI2", position: 0 },
-    { id: "PI1", position: 1 },
+    { id: "PI2", position: 0, videoId: "vid-two" },
+    { id: "PI1", position: 1, videoId: "vid-one" },
   ]);
 });
 
@@ -355,4 +345,45 @@ test("with YT_TOKEN set, playlist item remove checks the item's Playlist against
       `DELETE ${PLAYLIST_ITEMS}`,
     ].toSorted(),
   );
+});
+
+test.each([
+  [403, "playlistContainsMaximumNumberOfVideos", "YOUTUBE_FORBIDDEN", 5],
+  [403, "playlistItemsNotAccessible", "YOUTUBE_FORBIDDEN", 5],
+  [400, "playlistOperationUnsupported", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "videoAlreadyInAnotherSeriesPlaylist", "YOUTUBE_INVALID_VALUE", 2],
+  [400, "invalidResourceType", "YOUTUBE_INVALID_VALUE", 2],
+])(
+  "playlist item add that YouTube answers %i %s fails %s",
+  async (httpCode, reason, code, exit) => {
+    const fake = await signedIn(cli, [ALICE], {
+      routes: {
+        [`GET ${PLAYLISTS}`]: [playlistList([BOOK])],
+        [`POST ${PLAYLIST_ITEMS}`]: [googleError({ httpCode, reason, message: "Refused." })],
+      },
+    });
+
+    const { exitCode, error } = await cli.run(ADD, fake.options());
+
+    expect(exitCode).toBe(exit);
+    expect(error?.code).toBe(code);
+    expect(error?.details).toMatchObject({ reason });
+  },
+);
+
+test("playlist item remove of an item in a Playlist YouTube will not show the Channel fails PLAYLIST_NOT_FOUND", async () => {
+  const fake = await signedIn(cli, [ALICE], {
+    routes: {
+      [`GET ${PLAYLIST_ITEMS}`]: [
+        googleError({ httpCode: 403, reason: "playlistItemsNotAccessible", message: "Forbidden." }),
+      ],
+    },
+  });
+
+  const { exitCode, error } = await cli.run([...REMOVE, "--confirm", "PI1"], fake.options());
+
+  expect(exitCode).toBe(3);
+  expect(error?.code).toBe("PLAYLIST_NOT_FOUND");
+  expect(error?.message).toContain("PI1");
+  expect(fake.requests.map(routeOf)).not.toContain(`DELETE ${PLAYLIST_ITEMS}`);
 });

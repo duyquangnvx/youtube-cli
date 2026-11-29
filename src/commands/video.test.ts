@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import { cli } from "../cli.ts";
 import { channelList, googleError, type GoogleAnswer } from "../testing/google.ts";
+import { queryOf } from "../testing/requests.ts";
 import { ALICE, signedIn } from "../testing/signed-in.ts";
 import {
   PLAYLIST_ITEMS,
@@ -24,9 +25,6 @@ const withUploads = ({ playlistItems, videos, calls = 1 }: Listed) =>
     channels: Array.from({ length: calls }, () => uploadsList()),
     routes: { [`GET ${PLAYLIST_ITEMS}`]: playlistItems, [`GET ${VIDEOS}`]: videos },
   });
-
-const queryOf = (url: URL | undefined): Record<string, string> =>
-  Object.fromEntries(url?.searchParams ?? []);
 
 const PUBLIC: VideoFixture = {
   id: "vidPublic01",

@@ -28,13 +28,16 @@ Each command here acts on one Playlist item, because a Video can appear in a Pla
 
 Each takes `--dry-run`: `add` prints the Playlist it would add to with the `videoId`, and the `position` when given, `move` prints `{item, position: {from, to}}`, and `remove` prints `{remove}` with the Playlist item it would remove.
 
-`PLAYLIST_ITEM_NOT_FOUND` (exit 3) means YouTube knows no Playlist item with that id, or it was removed from its Playlist: run `yt playlist get` again for the current ids. A Playlist item in another Channel's Playlist fails `PLAYLIST_NOT_FOUND`, as below. A Video id YouTube does not know fails `YOUTUBE_NOT_FOUND` with `details.reason` `videoNotFound`. A `--position` YouTube cannot use, such as one past the Playlist's end, fails `YOUTUBE_INVALID_VALUE`.
+`PLAYLIST_ITEM_NOT_FOUND` (exit 3) means YouTube knows no Playlist item with that id, or it was removed from its Playlist: run `yt playlist get` again for the current ids. A Playlist item in another Channel's Playlist fails `PLAYLIST_NOT_FOUND`, as below. A Video id YouTube does not know fails `YOUTUBE_NOT_FOUND` with `details.reason` `videoNotFound`. YouTube can also refuse the change itself, with `details.reason` saying why:
+
+- `YOUTUBE_FORBIDDEN` (exit 5): `playlistContainsMaximumNumberOfVideos`, the Playlist is full; `playlistItemsNotAccessible`, the Channel may not change this Playlist's items.
+- `YOUTUBE_INVALID_VALUE` (exit 2): `invalidPlaylistItemPosition`, a `--position` YouTube cannot use, such as one past the end; `manualSortRequired`, the Playlist is not sorted by hand, so leave out `--position` or set its order to manual on YouTube; `videoAlreadyInAnotherSeriesPlaylist`, the Video is already in another series Playlist; `playlistOperationUnsupported`, YouTube does not let this Playlist's items change, as with a Channel's uploads; `invalidResourceType`, YouTube cannot put this kind of id in a Playlist.
 
 ## Which Playlists
 
-`get`, `update`, `delete` and the `item` commands act only on the Channel's own Playlists. `PLAYLIST_NOT_FOUND` (exit 3) means the Channel named with `--account` has no Playlist with that id: YouTube knows none, or the Playlist belongs to another Channel. A dry run fails the same way, so it never promises a change the real run cannot make. List the Channel's Playlists again, or check `--account`. `YOUTUBE_FORBIDDEN` (exit 5) with `details.reason` `playlistForbidden` means YouTube refused the change itself.
+`get`, `update`, `delete` and the `item` commands act only on the Channel's own Playlists. `PLAYLIST_NOT_FOUND` (exit 3) means the Channel named with `--account` has no Playlist with that id: YouTube knows none, or the Playlist belongs to another Channel. A dry run fails the same way, so it never promises a change the real run cannot make. List the Channel's Playlists again, or check `--account`. For a Playlist itself, `YOUTUBE_FORBIDDEN` (exit 5) with `details.reason` `playlistForbidden` means YouTube refused the change. For its items, see the reasons above.
 
-YouTube takes a few seconds to show a change everywhere. A Playlist created moments ago can still fail `PLAYLIST_NOT_FOUND`, and `playlist get` right after an `item move` can still show the old order. Wait a few seconds, then run the same call again.
+YouTube takes a few seconds to show a change everywhere. A Playlist or Playlist item made moments ago can still fail `PLAYLIST_NOT_FOUND` or `PLAYLIST_ITEM_NOT_FOUND`: run the same call again in a few seconds. And `playlist get` right after a write can still show the old state, such as the old order after an `item move`. The result to trust is the write's own output, such as the moved item with its new `position`, not an immediate `get`.
 
 ## Quota
 

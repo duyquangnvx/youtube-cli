@@ -2,22 +2,22 @@ import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { Count } from "../numbers.ts";
-import { PlaylistItem, playlists } from "../playlists.ts";
+import { PlaylistId, PlaylistItem, PlaylistItemId, playlists } from "../playlists.ts";
+import { VideoId } from "../video.ts";
 
 const EXAMPLE_PLAYLIST = "PLxxxxxxxxxxx";
 const EXAMPLE_ITEM = "UExxxxxxxxxxx";
 
-const ItemId = z
-  .string()
-  .min(1)
-  .describe("The Playlist item id from yt playlist get, not the Video id");
+const ItemIdFlag = PlaylistItemId.describe(
+  "The Playlist item id from yt playlist get, not the Video id",
+);
 
 const add = defineCommand({
   description:
     "Add a Video to a Playlist, at the end or at --position, and return the new Playlist item. A Video already in the Playlist is added again.",
   input: z.object({
-    playlist: z.string().min(1).describe("The Playlist id, PL…, from yt playlist list"),
-    video: z.string().min(1).describe("The Video id to add"),
+    playlist: PlaylistId.describe("The Playlist id, PL…, from yt playlist list"),
+    video: VideoId.describe("The Video id to add"),
     position: Count.optional().describe(
       "Where to put it, counting from 0; the Playlist's end when not given",
     ),
@@ -40,7 +40,7 @@ const add = defineCommand({
 const move = defineCommand({
   description: "Move a Playlist item to --position, counting from 0, and return it.",
   input: z.object({
-    item: ItemId,
+    item: ItemIdFlag,
     position: Count.describe("Its new place in the Playlist, counting from 0"),
   }),
   output: PlaylistItem,
@@ -59,7 +59,7 @@ const move = defineCommand({
 const remove = defineCommand({
   description:
     "Take a Playlist item out of its Playlist; the Video stays on the Channel. Needs --confirm with the Playlist item id.",
-  input: z.object({ item: ItemId }),
+  input: z.object({ item: ItemIdFlag }),
   output: PlaylistItem,
   positionals: ["item"],
   effect: "destructive",
@@ -68,7 +68,7 @@ const remove = defineCommand({
   examples: [{ input: { item: EXAMPLE_ITEM } }],
   plan: async ({ item }, ctx) => ({ remove: await ctx.playlists.findItem(item) }),
   apply: async ({ remove: item }, ctx) => {
-    await ctx.playlists.removeItem(item.id);
+    await ctx.playlists.removeItem(item);
     return item;
   },
 });
