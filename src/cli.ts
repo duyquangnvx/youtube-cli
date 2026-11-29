@@ -7,6 +7,7 @@ import { authCommands } from "./commands/auth.ts";
 import { channelCommands } from "./commands/channel.ts";
 import { videoEditCommands } from "./commands/video-edit.ts";
 import { commentCommands } from "./commands/comment.ts";
+import { commentWriteCommands } from "./commands/comment-write.ts";
 import { videoCommands } from "./commands/video.ts";
 import { playlistItemCommands } from "./commands/playlist-item.ts";
 import { playlistCommands } from "./commands/playlist.ts";
@@ -22,7 +23,7 @@ export const cli = createCli({
   commands: {
     auth: authCommands,
     channel: channelCommands,
-    comment: commentCommands,
+    comment: { ...commentCommands, ...commentWriteCommands },
     playlist: { ...playlistCommands, item: playlistItemCommands },
     video: { ...videoCommands, ...videoEditCommands, upload: videoUpload },
     insight: insightCommands,

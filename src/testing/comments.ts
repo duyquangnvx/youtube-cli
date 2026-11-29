@@ -100,3 +100,9 @@ export const commentList = (
     items: comments.map(commentResource),
   },
 });
+
+export const SET_MODERATION_STATUS = `${COMMENTS}/setModerationStatus`;
+
+export const commentAnswer = (comment: CommentFixture): GoogleAnswer => ({
+  body: commentResource(comment),
+});
