@@ -35,7 +35,9 @@ Every Channel command takes `--account`, the Channel handle with its `@` or the 
 
 - A write or destructive command must name it, even with one Channel signed in.
 - A read may leave it out when exactly one Channel is signed in.
-- `ACCOUNT_REQUIRED` and `AUTH_REQUIRED` list the signed-in Channels. Ask the user which one they mean rather than guessing.
+- A read with several Channels signed in and no `--account` fails `ACCOUNT_REQUIRED` (exit 2), listing them as `UC… (@handle)`. Ask the user which one they mean rather than guessing.
+- A `--account` that names no signed-in Channel fails `AUTH_REQUIRED` (exit 5), and its message lists the signed-in Channels as `UC… (@handle)`. If the Channel the user meant is among them, run the call again with its id or its handle as listed; log in only when it is not.
+- Write a handle in lowercase, as `yt auth status` lists it: YouTube gives handles in lowercase, and `--account` matches a handle exactly, so `@Name` does not name `@name`. The Channel id always works.
 - `ACCOUNT_AMBIGUOUS` means a handle names several signed-in Channels: use the Channel id.
 
 `yt channel get` shows the Channel a call acts as: its id, handle, title, subscriber count, Video count and total views. `CHANNEL_NOT_FOUND` means YouTube no longer knows a Channel for that sign-in, as after the Channel was deleted: tell the user, and log in again if they want to pick another.
