@@ -273,7 +273,7 @@ const partsOf = (
 
 export interface Videos {
   readonly list: (page: PageRequest, filter: Filter) => Promise<ListedPage<VideoSummary>>;
-  readonly get: (id: VideoId, listLine?: string) => Promise<Video>;
+  readonly get: (id: VideoId, listLine: string) => Promise<Video>;
   readonly findMany: (ids: readonly string[]) => Promise<readonly Video[]>;
   readonly replace: (id: VideoId, edits: VideoEdits) => Promise<Video>;
   readonly remove: (id: VideoId) => Promise<void>;

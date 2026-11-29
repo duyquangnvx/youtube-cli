@@ -26,4 +26,4 @@ Only Comments on the Channel's own Videos can be moderated; YouTube refuses othe
 
 `yt comment delete <comment> --confirm <comment> --account <channel>` deletes one of the Channel's own Comments for good and prints it. Without `--confirm` it fails `CONFIRMATION_REQUIRED` (exit 2); `--dry-run` prints `{ delete }`, the Comment, and the call with `--confirm`.
 
-A Comment by anyone else fails `COMMENT_NOT_OWN` (exit 5) before any write: only the Channel's own Comments can be deleted. To hide a viewer's Comment, the hint gives the call to reject it, `yt comment moderate <comment> --reject`.
+A Comment by anyone else fails `COMMENT_NOT_OWN` (exit 5) before any write: only the Channel's own Comments can be deleted. To hide a viewer's Comment, the hint gives the call to reject it, `yt comment moderate <comment> --reject` with the delete's `--account`, left out only under `YT_TOKEN`.
