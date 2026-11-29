@@ -1,0 +1,9 @@
+pre-commit:
+  jobs:
+    - name: refuse partially staged files
+      run: node scripts/refuse-partially-staged.ts
+    - name: format
+      run: node_modules/.bin/oxfmt --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+    - name: check
+      run: pnpm check

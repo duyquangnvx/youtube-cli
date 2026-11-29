@@ -1,0 +1,80 @@
+{
+  "name": "@duyquangnvx/youtube-cli",
+  "version": "0.0.0",
+  "description": "yt: a CLI an agent uses to manage the user's YouTube Channels through the YouTube Data and Analytics APIs.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/duyquangnvx/youtube-cli.git"
+  },
+  "bin": {
+    "yt": "./dist/main.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "docs/cli",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "prepare": "lefthook install",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware --format=agent --ignore-pattern=\"lint/canary/**\"",
+    "canaries": "node scripts/canaries.ts",
+    "skills": "node scripts/check-skills.ts",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "knip": "knip",
+    "test": "vitest run",
+    "fix": "oxfmt && oxlint --type-aware --fix --ignore-pattern=\"lint/canary/**\"",
+    "check:fast": "pnpm typecheck && pnpm lint",
+    "check": "node scripts/check.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "pnpm build",
+    "release": "node scripts/release.ts"
+  },
+  "dependencies": {
+    "@duyquangnvx/agentcli": "^0.8.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@duyquangnvx/release": "^0.12.1",
+    "@types/node": "^26.6.7",
+    "eslint-plugin-boundaries": "^7.4.4",
+    "knip": "^6.48.0",
+    "lefthook": "^2.2.2",
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.95.0",
+    "oxlint-tsgolint": "^7.0.2008",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1",
+    "yaml": "^2.9.1"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "onFail": "error"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "^26",
+      "onFail": "warn"
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.15.0",
+  "agentcli": {
+    "skills": [
+      "skills/yt"
+    ],
+    "docs": "docs/cli",
+    "changelog": "CHANGELOG.md"
+  }
+}
