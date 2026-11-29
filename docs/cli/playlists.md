@@ -34,6 +34,8 @@ Each takes `--dry-run`: `add` prints the Playlist it would add to with the `vide
 
 `get`, `update`, `delete` and the `item` commands act only on the Channel's own Playlists. `PLAYLIST_NOT_FOUND` (exit 3) means the Channel named with `--account` has no Playlist with that id: YouTube knows none, or the Playlist belongs to another Channel. A dry run fails the same way, so it never promises a change the real run cannot make. List the Channel's Playlists again, or check `--account`. `YOUTUBE_FORBIDDEN` (exit 5) with `details.reason` `playlistForbidden` means YouTube refused the change itself.
 
+YouTube takes a few seconds to show a change everywhere. A Playlist created moments ago can still fail `PLAYLIST_NOT_FOUND`, and `playlist get` right after an `item move` can still show the old order. Wait a few seconds, then run the same call again.
+
 ## Quota
 
 Each write (`create`, `update`, `delete`, and `item add`, `move` or `remove`) costs about 50 units of YouTube's 10,000 a day, and each read costs 1. A `list` page is 1 read. The other commands first read the Playlist to check that it is the Channel's own (`item move` and `item remove` first read the Playlist item to find its Playlist), and under `YT_TOKEN` (see [sign-in.md](sign-in.md)) each such check also reads the Channel:
