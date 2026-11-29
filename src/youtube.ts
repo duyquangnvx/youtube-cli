@@ -120,8 +120,41 @@ interface YoutubeRequest {
   readonly query: Readonly<Record<string, string>>;
 }
 
+export interface PageRequest {
+  readonly limit: number;
+  readonly cursor: string | undefined;
+}
+
+export interface YoutubePage<T> {
+  readonly items: T[];
+  readonly cursor: string | undefined;
+}
+
+interface PageWalk {
+  readonly pageSize: number;
+}
+
+type Json = z.infer<ReturnType<typeof z.json>>;
+export type JsonObject = { readonly [field: string]: Json };
+
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
 export interface Youtube {
   readonly get: <T>(request: YoutubeRequest, schema: z.ZodType<T>) => Promise<T>;
+  readonly list: <T>(
+    request: YoutubeRequest,
+    item: z.ZodType<T>,
+    page: PageRequest,
+    walk: PageWalk,
+  ) => Promise<YoutubePage<T>>;
+  readonly post: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
+  readonly put: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
+  readonly delete: (request: YoutubeRequest) => Promise<void>;
+}
+
+interface Exchange {
+  readonly call: string;
+  readonly response: Response;
 }
 
 export const youtube = defineResource({
@@ -146,39 +179,97 @@ export const youtube = defineResource({
         ...(hint === undefined ? {} : { hint }),
       });
     };
-    return {
-      get: async (request, schema) => {
-        const url = new URL(`${DATA_API}${request.path}`);
-        for (const [name, value] of Object.entries(request.query))
-          url.searchParams.set(name, value);
-        const token = await ctx.auth.token();
-        const response = await ctx.fetch(url, { headers: { authorization: `Bearer ${token}` } });
-        if (response.status === UNAUTHORIZED) throw await ctx.auth.rejected(token);
+    const exchange = async (
+      method: Method,
+      request: YoutubeRequest,
+      body: JsonObject | undefined,
+    ): Promise<Exchange> => {
+      const url = new URL(`${DATA_API}${request.path}`);
+      for (const [name, value] of Object.entries(request.query)) url.searchParams.set(name, value);
+      const call = `${method} ${request.path}`;
+      const token = await ctx.auth.token();
+      const response = await ctx.fetch(url, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      if (response.status === UNAUTHORIZED) throw await ctx.auth.rejected(token);
+      if (!response.ok) {
         const json = await jsonOf(response);
-        if (!response.ok) {
-          throw refused(
-            `GET ${request.path}`,
-            refusalOf(response.status, json.ok ? json.body : undefined),
-          );
-        }
-        if (!json.ok) {
-          throw ctx.fail(
-            "YOUTUBE_INVALID",
-            `GET ${request.path} answered 200 with a body that is not JSON.`,
-            {
-              cause: json.error,
+        throw refused(call, refusalOf(response.status, json.ok ? json.body : undefined));
+      }
+      return { call, response };
+    };
+
+    const parsed = async <T>(
+      method: Method,
+      request: YoutubeRequest,
+      body: JsonObject | undefined,
+      schema: z.ZodType<T>,
+    ): Promise<T> => {
+      const { call, response } = await exchange(method, request, body);
+      const json = await jsonOf(response);
+      if (!json.ok) {
+        throw ctx.fail(
+          "YOUTUBE_INVALID",
+          `${call} answered ${response.status} with a body that is not JSON.`,
+          { cause: json.error },
+        );
+      }
+      const result = schema.safeParse(json.body);
+      if (!result.success) {
+        throw ctx.fail(
+          "YOUTUBE_INVALID",
+          `${call} answered ${response.status} with a body yt cannot read: ${z.prettifyError(result.error)}`,
+          { cause: result.error },
+        );
+      }
+      return result.data;
+    };
+
+    const get = <T>(request: YoutubeRequest, schema: z.ZodType<T>): Promise<T> =>
+      parsed("GET", request, undefined, schema);
+
+    const list = async <T>(
+      request: YoutubeRequest,
+      item: z.ZodType<T>,
+      { limit, cursor }: PageRequest,
+      { pageSize }: PageWalk,
+    ): Promise<YoutubePage<T>> => {
+      const pageSchema = z.object({
+        items: z.array(item).default([]),
+        nextPageToken: z.string().optional(),
+      });
+      const items: T[] = [];
+      let pageToken = cursor;
+      do {
+        const page = await get(
+          {
+            path: request.path,
+            query: {
+              ...request.query,
+              maxResults: String(Math.min(limit - items.length, pageSize)),
+              ...(pageToken === undefined ? {} : { pageToken }),
             },
-          );
-        }
-        const parsed = schema.safeParse(json.body);
-        if (!parsed.success) {
-          throw ctx.fail(
-            "YOUTUBE_INVALID",
-            `GET ${request.path} answered 200 with a body yt cannot read: ${z.prettifyError(parsed.error)}`,
-            { cause: parsed.error },
-          );
-        }
-        return parsed.data;
+          },
+          pageSchema,
+        );
+        items.push(...page.items);
+        pageToken = page.nextPageToken;
+      } while (pageToken !== undefined && items.length < limit);
+      return { items, cursor: pageToken };
+    };
+
+    return {
+      get,
+      list,
+      post: (request, body, schema) => parsed("POST", request, body, schema),
+      put: (request, body, schema) => parsed("PUT", request, body, schema),
+      delete: async (request) => {
+        await exchange("DELETE", request, undefined);
       },
     };
   },

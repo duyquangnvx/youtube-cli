@@ -18,6 +18,7 @@ interface GoogleRequest {
   readonly method: string;
   readonly url: URL;
   readonly authorization: string | null;
+  readonly contentType: string | null;
   readonly body: string | undefined;
 }
 
@@ -153,6 +154,7 @@ export const startGoogle = async (answers: GoogleAnswers = {}): Promise<Google> 
       method: request.method,
       url,
       authorization: request.headers.get("authorization"),
+      contentType: request.headers.get("content-type"),
       body: body === "" ? undefined : body,
     });
     const route = `${request.method} ${url.origin}${url.pathname}`;
@@ -161,10 +163,10 @@ export const startGoogle = async (answers: GoogleAnswers = {}): Promise<Google> 
     if (answer === undefined)
       throw new Error(`The fake Google has no answer for ${route} #${index}.`);
     served.set(route, index + 1);
-    return Response.json(answer.body, {
-      status: answer.httpCode ?? 200,
-      headers: answer.headers ?? {},
-    });
+    const reply = { status: answer.httpCode ?? 200, headers: answer.headers ?? {} };
+    return answer.body === undefined
+      ? new Response(null, reply)
+      : Response.json(answer.body, reply);
   };
 
   return {
