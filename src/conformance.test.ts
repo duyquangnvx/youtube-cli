@@ -13,6 +13,11 @@ const needsNetworkOrSignIn = [
   "channel get",
   "video list",
   "video get",
+  "playlist list",
+  "playlist get",
+  "playlist create",
+  "playlist update",
+  "playlist delete",
 ];
 const oauthClient = { YT_CLIENT_ID: "conformance-client", YT_CLIENT_SECRET: "conformance-secret" };
 

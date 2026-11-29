@@ -161,10 +161,10 @@ export const startGoogle = async (answers: GoogleAnswers = {}): Promise<Google> 
     if (answer === undefined)
       throw new Error(`The fake Google has no answer for ${route} #${index}.`);
     served.set(route, index + 1);
-    return Response.json(answer.body, {
-      status: answer.httpCode ?? 200,
-      headers: answer.headers ?? {},
-    });
+    const reply = { status: answer.httpCode ?? 200, headers: answer.headers ?? {} };
+    return answer.body === undefined
+      ? new Response(null, reply)
+      : Response.json(answer.body, reply);
   };
 
   return {
