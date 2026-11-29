@@ -1,7 +1,7 @@
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 import { cli } from "../cli.ts";
-import { googleError } from "../testing/google.ts";
+import { CHANNELS, channelList, googleError, startGoogle } from "../testing/google.ts";
 import {
   noContent,
   PLAYLIST_ITEMS,
@@ -270,6 +270,7 @@ test("playlist create sends the title, description and privacy and returns the n
   const call = fake.requests.at(-1);
   expect(routeOf(call)).toBe(`POST ${PLAYLISTS}`);
   expect(queryOf(call?.url)).toEqual({ part: "snippet,status" });
+  expect(call?.contentType).toBe("application/json");
   expect(bodyOf(call)).toEqual({
     snippet: { title: "Book two", description: "Soon" },
     status: { privacyStatus: "public" },
@@ -561,4 +562,72 @@ test("playlist delete --dry-run shows which Playlist would be deleted and delete
   expect(data).toMatchObject({ delete: { id: "PLbook", title: BOOK.title } });
   expect(dryRun?.command).toContain("--confirm PLbook");
   expect(fake.requests.at(-1)?.method).toBe("GET");
+});
+
+test.each([
+  ["get", "GET", PLAYLIST_ITEMS, [] as string[]],
+  ["update", "PUT", PLAYLISTS, ["--account", ALICE.handle, "--title", "x"]],
+  ["delete", "DELETE", PLAYLISTS, ["--account", ALICE.handle, "--confirm", BOOK.id]],
+])(
+  "playlist %s of a Playlist deleted after yt looked it up fails PLAYLIST_NOT_FOUND",
+  async (verb, method, url, flags) => {
+    const gone = googleError({ httpCode: 404, reason: "playlistNotFound", message: "Gone." });
+    const fake = await signedIn(cli, [ALICE], {
+      routes: {
+        [`GET ${PLAYLISTS}`]: [playlistList([BOOK]), playlistList([BOOK])],
+        [`${method} ${url}`]: [gone],
+      },
+    });
+
+    const { exitCode, error } = await cli.run(
+      ["playlist", verb, BOOK.id, ...flags],
+      fake.options(),
+    );
+
+    expect(exitCode).toBe(3);
+    expect(error?.code).toBe("PLAYLIST_NOT_FOUND");
+    expect(routeOf(fake.requests.at(-1))).toBe(`${method} ${url}`);
+  },
+);
+
+const YT_TOKEN = "ya29.from-env";
+
+test("with YT_TOKEN set, playlist get asks YouTube which Channel the token acts as to check the Playlist is its own", async () => {
+  const google = await startGoogle({
+    [`GET ${CHANNELS}`]: [channelList(ALICE)],
+    [`GET ${PLAYLISTS}`]: [playlistList([BOOK])],
+    [`GET ${PLAYLIST_ITEMS}`]: [playlistItemList(CHAPTERS)],
+  });
+  onTestFinished(google.dispose);
+
+  const { exitCode, data } = await cli.run(
+    ["playlist", "get", BOOK.id],
+    google.options({ YT_TOKEN }),
+  );
+
+  expect(exitCode).toBe(0);
+  expect(data).toEqual(CHAPTERS);
+  expect(google.requests.map(routeOf).toSorted()).toEqual(
+    [`GET ${CHANNELS}`, `GET ${PLAYLISTS}`, `GET ${PLAYLIST_ITEMS}`].toSorted(),
+  );
+  expect(google.requests.every(({ authorization }) => authorization === `Bearer ${YT_TOKEN}`)).toBe(
+    true,
+  );
+});
+
+test("with YT_TOKEN set, playlist get of another Channel's Playlist fails PLAYLIST_NOT_FOUND", async () => {
+  const google = await startGoogle({
+    [`GET ${CHANNELS}`]: [channelList(ALICE)],
+    [`GET ${PLAYLISTS}`]: [playlistList([OTHERS])],
+  });
+  onTestFinished(google.dispose);
+
+  const { exitCode, error } = await cli.run(
+    ["playlist", "get", OTHERS.id],
+    google.options({ YT_TOKEN }),
+  );
+
+  expect(exitCode).toBe(3);
+  expect(error?.code).toBe("PLAYLIST_NOT_FOUND");
+  expect(google.requests.map(routeOf)).not.toContain(`GET ${PLAYLIST_ITEMS}`);
 });

@@ -1,10 +1,10 @@
-import { defineResource, type ErrorCodes } from "@duyquangnvx/agentcli";
+import { CliError, defineResource, type ErrorCodes } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { auth } from "./auth.ts";
 import { channels } from "./channel.ts";
 import { Count } from "./numbers.ts";
-import { youtube, type Page, type PageRequest } from "./youtube.ts";
+import { youtube, type PageRequest, type YoutubePage } from "./youtube.ts";
 
 export const Privacy = z.enum(["public", "unlisted", "private"]);
 
@@ -31,9 +31,13 @@ export const PlaylistItem = z.object({
 type PlaylistItem = z.infer<typeof PlaylistItem>;
 
 type PlaylistFields = Omit<Playlist, "id">;
-export type PlaylistEdits = {
-  readonly [K in keyof PlaylistFields]?: PlaylistFields[K] | undefined;
-};
+
+export const PlaylistEdits = z.object({
+  title: z.string().min(1).optional().describe("The new title"),
+  description: z.string().optional().describe("The new description; an empty one clears it"),
+  privacy: Privacy.optional().describe("The new privacy: public, unlisted or private"),
+});
+export type PlaylistEdits = z.infer<typeof PlaylistEdits>;
 
 const PLAYLISTS = "/playlists";
 const PLAYLIST_ITEMS = "/playlistItems";
@@ -97,9 +101,9 @@ const playlistErrors = {
 } satisfies ErrorCodes;
 
 export interface Playlists {
-  readonly list: (page: PageRequest) => Promise<Page<CountedPlaylist>>;
+  readonly list: (page: PageRequest) => Promise<YoutubePage<CountedPlaylist>>;
   readonly find: (id: string) => Promise<CountedPlaylist>;
-  readonly items: (id: string, page: PageRequest) => Promise<Page<PlaylistItem>>;
+  readonly items: (id: string, page: PageRequest) => Promise<YoutubePage<PlaylistItem>>;
   readonly create: (fields: PlaylistFields) => Promise<Playlist>;
   readonly replace: (id: string, edits: PlaylistEdits) => Promise<Playlist>;
   readonly remove: (id: string) => Promise<void>;
@@ -112,19 +116,34 @@ export const playlists = defineResource({
     const myChannelId = async (): Promise<string> =>
       ctx.auth.account?.key ?? (await ctx.channels.mine()).id;
 
+    const notFound = (id: string, cause?: CliError): CliError =>
+      ctx.fail(
+        "PLAYLIST_NOT_FOUND",
+        `The Channel has no Playlist ${id}: YouTube knows none with that id, or it is another Channel's.`,
+        {
+          hint: "List the Channel's Playlists with yt playlist list --account <channel>.",
+          ...(cause === undefined ? {} : { cause }),
+        },
+      );
+
+    const orNotFound = async <T>(id: string, call: Promise<T>): Promise<T> => {
+      try {
+        return await call;
+      } catch (error) {
+        if (error instanceof CliError && error.code === "YOUTUBE_NOT_FOUND") {
+          throw notFound(id, error);
+        }
+        throw error;
+      }
+    };
+
     const owned = async (id: string): Promise<CountedPlaylistResource> => {
       const [{ items }, channelId] = await Promise.all([
         ctx.youtube.get({ path: PLAYLISTS, query: { part: READ_PARTS, id } }, Lookup),
         myChannelId(),
       ]);
       const playlist = items.find((item) => item.snippet.channelId === channelId);
-      if (playlist === undefined) {
-        throw ctx.fail(
-          "PLAYLIST_NOT_FOUND",
-          `The Channel has no Playlist ${id}: YouTube knows none with that id, or it is another Channel's.`,
-          { hint: "List the Channel's Playlists with yt playlist list --account <channel>." },
-        );
-      }
+      if (playlist === undefined) throw notFound(id);
       return playlist;
     };
 
@@ -141,11 +160,14 @@ export const playlists = defineResource({
       find: async (id) => countedPlaylistOf(await owned(id)),
       items: async (id, page) => {
         await owned(id);
-        const { items, cursor } = await ctx.youtube.list(
-          { path: PLAYLIST_ITEMS, query: { part: "snippet", playlistId: id } },
-          PlaylistItemResource,
-          page,
-          { pageSize: PAGE_SIZE },
+        const { items, cursor } = await orNotFound(
+          id,
+          ctx.youtube.list(
+            { path: PLAYLIST_ITEMS, query: { part: "snippet", playlistId: id } },
+            PlaylistItemResource,
+            page,
+            { pageSize: PAGE_SIZE },
+          ),
         );
         return { items: items.map(playlistItemOf), cursor };
       },
@@ -160,23 +182,26 @@ export const playlists = defineResource({
       replace: async (id, { title, description, privacy }) => {
         const { snippet, status } = await owned(id);
         return playlistOf(
-          await ctx.youtube.put(
-            { path: PLAYLISTS, query: { part: WRITABLE_PARTS } },
-            {
-              id,
-              snippet: {
-                ...snippet,
-                title: title ?? snippet.title,
-                description: description ?? snippet.description,
+          await orNotFound(
+            id,
+            ctx.youtube.put(
+              { path: PLAYLISTS, query: { part: WRITABLE_PARTS } },
+              {
+                id,
+                snippet: {
+                  ...snippet,
+                  title: title ?? snippet.title,
+                  description: description ?? snippet.description,
+                },
+                status: { ...status, privacyStatus: privacy ?? status.privacyStatus },
               },
-              status: { ...status, privacyStatus: privacy ?? status.privacyStatus },
-            },
-            PlaylistResource,
+              PlaylistResource,
+            ),
           ),
         );
       },
       remove: async (id) => {
-        await ctx.youtube.delete({ path: PLAYLISTS, query: { id } });
+        await orNotFound(id, ctx.youtube.delete({ path: PLAYLISTS, query: { id } }));
       },
     };
   },

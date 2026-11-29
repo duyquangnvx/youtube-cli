@@ -1,10 +1,4 @@
-import {
-  defineResource,
-  type CliError,
-  type ErrorCodes,
-  type ListContext,
-  type Page as CursorPage,
-} from "@duyquangnvx/agentcli";
+import { defineResource, type CliError, type ErrorCodes } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { auth } from "./auth.ts";
@@ -131,20 +125,14 @@ export interface PageRequest {
   readonly cursor: string | undefined;
 }
 
-export interface Page<T> {
+export interface YoutubePage<T> {
   readonly items: T[];
   readonly cursor: string | undefined;
 }
 
-export interface PageWalk<T> {
+interface PageWalk {
   readonly pageSize: number;
-  readonly until?: (read: readonly T[]) => boolean;
 }
-
-export const pageOut = <T>(
-  ctx: Pick<ListContext, "page">,
-  { items, cursor }: Page<T>,
-): T[] | CursorPage<T[]> => (cursor === undefined ? items : ctx.page(items, cursor));
 
 type Json = z.infer<ReturnType<typeof z.json>>;
 export type JsonObject = { readonly [field: string]: Json };
@@ -157,8 +145,8 @@ export interface Youtube {
     request: YoutubeRequest,
     item: z.ZodType<T>,
     page: PageRequest,
-    walk: PageWalk<T>,
-  ) => Promise<Page<T>>;
+    walk: PageWalk,
+  ) => Promise<YoutubePage<T>>;
   readonly post: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly put: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly delete: (request: YoutubeRequest) => Promise<void>;
@@ -249,8 +237,8 @@ export const youtube = defineResource({
       request: YoutubeRequest,
       item: z.ZodType<T>,
       { limit, cursor }: PageRequest,
-      { pageSize, until = () => false }: PageWalk<T>,
-    ): Promise<Page<T>> => {
+      { pageSize }: PageWalk,
+    ): Promise<YoutubePage<T>> => {
       const pageSchema = z.object({
         items: z.array(item).default([]),
         nextPageToken: z.string().optional(),
@@ -271,7 +259,7 @@ export const youtube = defineResource({
         );
         items.push(...page.items);
         pageToken = page.nextPageToken;
-      } while (pageToken !== undefined && items.length < limit && !until(items));
+      } while (pageToken !== undefined && items.length < limit);
       return { items, cursor: pageToken };
     };
 

@@ -1,18 +1,23 @@
-import { defineCommand } from "@duyquangnvx/agentcli";
+import { defineCommand, type ListContext, type Page } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import {
   CountedPlaylist,
   Playlist,
+  PlaylistEdits,
   PlaylistItem,
   playlists,
   Privacy,
-  type PlaylistEdits,
 } from "../playlists.ts";
-import { pageOut } from "../youtube.ts";
+import type { YoutubePage } from "../youtube.ts";
 
 const PAGE_LIMIT = 50;
-const EXAMPLE_ID = "PLxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+const EXAMPLE_ID = "PLxxxxxxxxxxx";
+
+const pageOut = <T>(
+  ctx: Pick<ListContext, "page">,
+  { items, cursor }: YoutubePage<T>,
+): T[] | Page<T[]> => (cursor === undefined ? items : ctx.page(items, cursor));
 
 const PlaylistId = z.string().min(1).describe("The Playlist id, PL…, from yt playlist list");
 
@@ -63,12 +68,6 @@ const create = defineCommand({
   apply: ({ create: fields }, ctx) => ctx.playlists.create(fields),
 });
 
-const Edits = z.object({
-  title: z.string().min(1).optional().describe("The new title"),
-  description: z.string().optional().describe("The new description; an empty one clears it"),
-  privacy: Privacy.optional().describe("The new privacy: public, unlisted or private"),
-});
-
 type Change<K extends keyof PlaylistEdits> = {
   readonly from: Playlist[K];
   readonly to: Playlist[K];
@@ -92,7 +91,7 @@ const editsOf = ({ title, description, privacy }: Changes): PlaylistEdits => ({
 const update = defineCommand({
   description:
     "Change a Playlist's title, description or privacy, keeping every field not passed as it is.",
-  input: Edits.extend({ id: PlaylistId }).refine(
+  input: PlaylistEdits.extend({ id: PlaylistId }).refine(
     ({ title, description, privacy }) =>
       title !== undefined || description !== undefined || privacy !== undefined,
     { message: "Pass at least one of --title, --description or --privacy to change" },

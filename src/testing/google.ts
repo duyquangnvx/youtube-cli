@@ -18,6 +18,7 @@ interface GoogleRequest {
   readonly method: string;
   readonly url: URL;
   readonly authorization: string | null;
+  readonly contentType: string | null;
   readonly body: string | undefined;
 }
 
@@ -153,6 +154,7 @@ export const startGoogle = async (answers: GoogleAnswers = {}): Promise<Google> 
       method: request.method,
       url,
       authorization: request.headers.get("authorization"),
+      contentType: request.headers.get("content-type"),
       body: body === "" ? undefined : body,
     });
     const route = `${request.method} ${url.origin}${url.pathname}`;
