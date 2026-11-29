@@ -32,10 +32,10 @@ const IsoDuration = z.string().transform((duration, ctx) => {
   );
 });
 
-const Time = z.iso.datetime({ offset: true });
+export const Time = z.iso.datetime({ offset: true });
 
-const YoutubePrivacy = z.enum(["public", "unlisted", "private"]);
-const UploadStatus = z.enum(["uploaded", "processed", "failed", "rejected", "deleted"]);
+export const YoutubePrivacy = z.enum(["public", "unlisted", "private"]);
+export const UploadStatus = z.enum(["uploaded", "processed", "failed", "rejected", "deleted"]);
 const ProcessingStatus = z.enum(["processing", "succeeded", "failed", "terminated"]);
 
 const VIDEO_PARTS = "snippet,status,statistics,contentDetails,processingDetails";
@@ -134,6 +134,18 @@ type Schedule =
   | { readonly privacy: z.infer<typeof YoutubePrivacy>; readonly publishedAt: string }
   | { readonly privacy: "scheduled"; readonly scheduledAt: string };
 
+type YoutubeSchedule = Pick<YoutubeVideo["status"], "privacyStatus" | "publishAt"> &
+  Pick<YoutubeVideo["snippet"], "publishedAt">;
+
+export const scheduleFromYoutube = ({
+  privacyStatus,
+  publishAt,
+  publishedAt,
+}: YoutubeSchedule): Schedule =>
+  privacyStatus === "private" && publishAt !== undefined
+    ? { privacy: "scheduled", scheduledAt: publishAt }
+    : { privacy: privacyStatus, publishedAt };
+
 const scheduleOf = (video: Video): Schedule =>
   video.privacy === "scheduled"
     ? { privacy: video.privacy, scheduledAt: video.scheduledAt }
@@ -171,9 +183,8 @@ const videoOf = ({
     uploadStatus: status.uploadStatus,
     processingStatus: processingDetails?.processingStatus ?? null,
   };
-  return status.privacyStatus === "private" && status.publishAt !== undefined
-    ? { ...fields, privacy: "scheduled", scheduledAt: status.publishAt }
-    : { ...fields, privacy: status.privacyStatus, publishedAt: snippet.publishedAt };
+  const schedule = scheduleFromYoutube({ ...status, publishedAt: snippet.publishedAt });
+  return { ...fields, ...schedule };
 };
 
 const YOUTUBE_MAX_RESULTS = 50;

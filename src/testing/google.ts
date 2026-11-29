@@ -14,19 +14,23 @@ export const CLIENT_SECRET = "GOCSPX-fake";
 export const ACCESS_TOKEN_LIFETIME_S = 3599;
 export const HOUR_MS = 3_600_000;
 
-interface GoogleRequest {
+export interface GoogleRequest {
   readonly method: string;
   readonly url: URL;
+  readonly headers: Headers;
   readonly authorization: string | null;
   readonly contentType: string | null;
   readonly body: string | undefined;
+  readonly bytes: Uint8Array;
 }
 
 export interface GoogleAnswer {
   readonly httpCode?: number;
   readonly headers?: Readonly<Record<string, string>>;
-  readonly body: unknown;
+  readonly body?: unknown;
 }
+
+export type Responder = (request: GoogleRequest) => GoogleAnswer;
 
 const STATUS_OF_CODE: Readonly<Record<number, string>> = {
   400: "INVALID_ARGUMENT",
@@ -134,39 +138,49 @@ export interface Google {
   readonly fetch: Fetch;
   readonly options: (env?: Readonly<Record<string, string>>) => GoogleOptions;
   readonly requests: readonly GoogleRequest[];
+  readonly sleeps: readonly number[];
   readonly pass: (ms: number) => void;
   readonly dispose: () => Promise<void>;
 }
 
-export type GoogleAnswers = Readonly<Record<string, readonly GoogleAnswer[]>>;
+export type GoogleAnswers = Readonly<Record<string, readonly GoogleAnswer[] | Responder>>;
+
+const answerOf = (answers: GoogleAnswers, route: string, index: number, request: GoogleRequest) => {
+  const answer = answers[route];
+  return typeof answer === "function" ? answer(request) : answer?.[index];
+};
 
 export const startGoogle = async (answers: GoogleAnswers = {}): Promise<Google> => {
   const configHome = await mkdtemp(join(tmpdir(), "yt-test-"));
   const requests: GoogleRequest[] = [];
+  const sleeps: number[] = [];
   const served = new Map<string, number>();
   let now = START;
 
   const fetch: Fetch = async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
-    const body = await request.text();
-    requests.push({
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    const recorded: GoogleRequest = {
       method: request.method,
       url,
+      headers: request.headers,
       authorization: request.headers.get("authorization"),
       contentType: request.headers.get("content-type"),
-      body: body === "" ? undefined : body,
-    });
+      body: bytes.length === 0 ? undefined : new TextDecoder().decode(bytes),
+      bytes,
+    };
+    requests.push(recorded);
     const route = `${request.method} ${url.origin}${url.pathname}`;
     const index = served.get(route) ?? 0;
-    const answer = answers[route]?.[index];
+    served.set(route, index + 1);
+    const answer = answerOf(answers, route, index, recorded);
     if (answer === undefined)
       throw new Error(`The fake Google has no answer for ${route} #${index}.`);
-    served.set(route, index + 1);
-    const reply = { status: answer.httpCode ?? 200, headers: answer.headers ?? {} };
+    const responseInit = { status: answer.httpCode ?? 200, headers: answer.headers ?? {} };
     return answer.body === undefined
-      ? new Response(null, reply)
-      : Response.json(answer.body, reply);
+      ? new Response(null, responseInit)
+      : Response.json(answer.body, responseInit);
   };
 
   return {
@@ -183,11 +197,13 @@ export const startGoogle = async (answers: GoogleAnswers = {}): Promise<Google> 
       clock: {
         now: () => now,
         sleep: async (ms: number) => {
+          sleeps.push(ms);
           now += ms;
         },
       },
     }),
     requests,
+    sleeps,
     pass: (ms) => {
       now += ms;
     },

@@ -2,12 +2,14 @@ import { defineResource, type CliError, type ErrorCodes } from "@duyquangnvx/age
 import { z } from "zod";
 
 import { auth } from "./auth.ts";
-import { ANALYTICS_API, DATA_API, jsonOf, refusalOf, type Refusal } from "./google.ts";
+import { ANALYTICS_API, DATA_API, jsonOf, refusalOf, UPLOAD_API, type Refusal } from "./google.ts";
 import { quotaResetAfter } from "./quota-reset.ts";
 
 const UNAUTHORIZED = 401;
+export const RESUME_INCOMPLETE = 308;
+const UPLOAD_LIMIT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-const youtubeErrors = {
+export const youtubeErrors = {
   YOUTUBE_NOT_FOUND: {
     exit: "notFound",
     description:
@@ -36,6 +38,11 @@ const youtubeErrors = {
     exit: "retryable",
     description:
       "The daily YouTube quota of yt's OAuth client is spent; details.retryAt is when it resets, at midnight Pacific Time.",
+  },
+  UPLOAD_LIMIT_REACHED: {
+    exit: "retryable",
+    description:
+      "The Channel has uploaded as many Videos as YouTube lets it in 24 hours; details.retryAt is 24 hours from now, when Google says to try again.",
   },
   RATE_LIMITED: {
     exit: "retryable",
@@ -113,6 +120,7 @@ const CODE_OF_REASON: ReadonlyMap<string, RefusalCode> = new Map([
   ["rateLimitExceeded", "RATE_LIMITED"],
   ["userRateLimitExceeded", "RATE_LIMITED"],
   ["quotaExceeded", "QUOTA_EXCEEDED"],
+  ["uploadLimitExceeded", "UPLOAD_LIMIT_REACHED"],
 ]);
 
 interface YoutubeRequest {
@@ -139,6 +147,73 @@ export type JsonObject = { readonly [field: string]: Json };
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 
+type UploadTarget =
+  | { readonly kind: "start"; readonly request: YoutubeRequest }
+  | { readonly kind: "session"; readonly url: string };
+
+type Endpoint =
+  | { readonly kind: "api"; readonly api: string; readonly request: YoutubeRequest }
+  | UploadTarget;
+
+interface UploadRequest {
+  readonly method: "POST" | "PUT";
+  readonly to: UploadTarget;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly content: Blob | string;
+  readonly idempotent?: boolean;
+}
+
+type Body =
+  | { readonly kind: "none" }
+  | { readonly kind: "json"; readonly json: JsonObject }
+  | { readonly kind: "bytes"; readonly upload: UploadRequest };
+
+export interface UploadAnswer {
+  readonly httpCode: number;
+  readonly headers: Headers;
+  readonly read: <T>(schema: z.ZodType<T>) => Promise<T>;
+}
+
+const urlOf = (base: string, { path, query }: YoutubeRequest): URL => {
+  const url = new URL(`${base}${path}`);
+  for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+  return url;
+};
+
+const targetOf = (method: Method, endpoint: Endpoint): { url: URL; call: string } => {
+  switch (endpoint.kind) {
+    case "api":
+      return {
+        url: urlOf(endpoint.api, endpoint.request),
+        call: `${method} ${endpoint.request.path}`,
+      };
+    case "start":
+      return {
+        url: urlOf(UPLOAD_API, endpoint.request),
+        call: `${method} /upload${endpoint.request.path}`,
+      };
+    case "session":
+      return { url: new URL(endpoint.url), call: `${method} the upload session` };
+  }
+};
+
+const sentOf = (body: Body) => {
+  switch (body.kind) {
+    case "none":
+      return { headers: {} };
+    case "json":
+      return { headers: { "content-type": "application/json" }, body: JSON.stringify(body.json) };
+    case "bytes": {
+      const { headers, content, idempotent } = body.upload;
+      return { headers, body: content, ...(idempotent === undefined ? {} : { idempotent }) };
+    }
+  }
+};
+
+const NONE: Body = { kind: "none" };
+const jsonBody = (json: JsonObject | undefined): Body =>
+  json === undefined ? NONE : { kind: "json", json };
+
 export interface Youtube {
   readonly get: <T>(request: YoutubeRequest, schema: z.ZodType<T>) => Promise<T>;
   readonly list: <T>(
@@ -151,6 +226,7 @@ export interface Youtube {
   readonly put: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly delete: (request: YoutubeRequest) => Promise<void>;
   readonly report: <T>(query: Readonly<Record<string, string>>, schema: z.ZodType<T>) => Promise<T>;
+  readonly upload: (request: UploadRequest) => Promise<UploadAnswer>;
 }
 
 interface Exchange {
@@ -174,46 +250,38 @@ export const youtube = defineResource({
           hint: `Re-run the same call after ${retryAt}, when the daily quota resets.`,
         });
       }
+      if (code === "UPLOAD_LIMIT_REACHED") {
+        const retryAt = new Date(ctx.clock.now() + UPLOAD_LIMIT_WINDOW_MS).toISOString();
+        return ctx.fail(code, message, {
+          details: { ...refusal.details, retryAt },
+          hint: `Nothing was uploaded. Tell the user, and re-run the same call after ${retryAt}.`,
+        });
+      }
       const hint = HINT_OF_CODE[code];
       return ctx.fail(code, message, {
         details: refusal.details,
         ...(hint === undefined ? {} : { hint }),
       });
     };
-    const exchange = async (
-      api: string,
-      method: Method,
-      request: YoutubeRequest,
-      body: JsonObject | undefined,
-    ): Promise<Exchange> => {
-      const url = new URL(`${api}${request.path}`);
-      for (const [name, value] of Object.entries(request.query)) url.searchParams.set(name, value);
-      const call = `${method} ${request.path}`;
+    const exchange = async (endpoint: Endpoint, method: Method, body: Body): Promise<Exchange> => {
+      const { url, call } = targetOf(method, endpoint);
+      const { headers, ...sent } = sentOf(body);
       const token = await ctx.auth.token();
       const response = await ctx.fetch(url, {
         method,
-        headers: {
-          authorization: `Bearer ${token}`,
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        headers: { ...headers, authorization: `Bearer ${token}` },
+        ...sent,
       });
       if (response.status === UNAUTHORIZED) throw await ctx.auth.rejected(token);
-      if (!response.ok) {
+      const resumable = endpoint.kind !== "api" && response.status === RESUME_INCOMPLETE;
+      if (!response.ok && !resumable) {
         const json = await jsonOf(response);
         throw refused(call, refusalOf(response.status, json.ok ? json.body : undefined));
       }
       return { call, response };
     };
 
-    const parsed = async <T>(
-      api: string,
-      method: Method,
-      request: YoutubeRequest,
-      body: JsonObject | undefined,
-      schema: z.ZodType<T>,
-    ): Promise<T> => {
-      const { call, response } = await exchange(api, method, request, body);
+    const read = async <T>({ call, response }: Exchange, schema: z.ZodType<T>): Promise<T> => {
       const json = await jsonOf(response);
       if (!json.ok) {
         throw ctx.fail(
@@ -232,6 +300,15 @@ export const youtube = defineResource({
       }
       return result.data;
     };
+
+    const parsed = async <T>(
+      api: string,
+      method: Method,
+      request: YoutubeRequest,
+      body: JsonObject | undefined,
+      schema: z.ZodType<T>,
+    ): Promise<T> =>
+      read(await exchange({ kind: "api", api, request }, method, jsonBody(body)), schema);
 
     const get = <T>(request: YoutubeRequest, schema: z.ZodType<T>): Promise<T> =>
       parsed(DATA_API, "GET", request, undefined, schema);
@@ -272,10 +349,18 @@ export const youtube = defineResource({
       post: (request, body, schema) => parsed(DATA_API, "POST", request, body, schema),
       put: (request, body, schema) => parsed(DATA_API, "PUT", request, body, schema),
       delete: async (request) => {
-        await exchange(DATA_API, "DELETE", request, undefined);
+        await exchange({ kind: "api", api: DATA_API, request }, "DELETE", NONE);
       },
       report: (query, schema) =>
         parsed(ANALYTICS_API, "GET", { path: "/reports", query }, undefined, schema),
+      upload: async (upload) => {
+        const answer = await exchange(upload.to, upload.method, { kind: "bytes", upload });
+        return {
+          httpCode: answer.response.status,
+          headers: answer.response.headers,
+          read: (schema) => read(answer, schema),
+        };
+      },
     };
   },
 });
