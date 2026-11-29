@@ -1,7 +1,7 @@
 import { oauth, rfc8252 } from "@duyquangnvx/agentcli/auth";
 import { z } from "zod";
 
-import { CHANNEL_PICKER_HINT, DATA_API, jsonOf, refusalDetails } from "./google.ts";
+import { CHANNEL_PICKER_HINT, DATA_API, jsonOf, refusalOf } from "./google.ts";
 
 const SCOPES = [
   "https://www.googleapis.com/auth/youtube",
@@ -44,7 +44,7 @@ export const { login, logout, status, auth } = oauth({
     const json = await jsonOf(response);
     if (!response.ok) {
       throw ctx.invalid({
-        details: refusalDetails(response.status, json.ok ? json.body : undefined),
+        details: refusalOf(response.status, json.ok ? json.body : undefined).details,
       });
     }
     const channels = MyChannels.safeParse(json.ok ? json.body : undefined);

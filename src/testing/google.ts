@@ -80,7 +80,7 @@ export const oauthError = (httpCode: number, error: string): GoogleAnswer => ({
   body: { error, error_description: `Google says ${error}.` },
 });
 
-interface ChannelFixture {
+export interface ChannelFixture {
   readonly id: string;
   readonly handle: string;
   readonly title?: string;
