@@ -3,7 +3,7 @@ import {
   type CliError,
   type ErrorCodes,
   type ListContext,
-  type Page,
+  type Page as CursorPage,
 } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
@@ -121,8 +121,6 @@ const CODE_OF_REASON: ReadonlyMap<string, RefusalCode> = new Map([
   ["quotaExceeded", "QUOTA_EXCEEDED"],
 ]);
 
-const PAGE_SIZE_MAX = 50;
-
 interface YoutubeRequest {
   readonly path: `/${string}`;
   readonly query: Readonly<Record<string, string>>;
@@ -133,15 +131,20 @@ export interface PageRequest {
   readonly cursor: string | undefined;
 }
 
-export interface Paged<T> {
+export interface Page<T> {
   readonly items: T[];
   readonly cursor: string | undefined;
 }
 
+export interface PageWalk<T> {
+  readonly pageSize: number;
+  readonly until?: (read: readonly T[]) => boolean;
+}
+
 export const pageOut = <T>(
   ctx: Pick<ListContext, "page">,
-  { items, cursor }: Paged<T>,
-): T[] | Page<T[]> => (cursor === undefined ? items : ctx.page(items, cursor));
+  { items, cursor }: Page<T>,
+): T[] | CursorPage<T[]> => (cursor === undefined ? items : ctx.page(items, cursor));
 
 type Json = z.infer<ReturnType<typeof z.json>>;
 export type JsonObject = { readonly [field: string]: Json };
@@ -154,7 +157,8 @@ export interface Youtube {
     request: YoutubeRequest,
     item: z.ZodType<T>,
     page: PageRequest,
-  ) => Promise<Paged<T>>;
+    walk: PageWalk<T>,
+  ) => Promise<Page<T>>;
   readonly post: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly put: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly delete: (request: YoutubeRequest) => Promise<void>;
@@ -245,7 +249,8 @@ export const youtube = defineResource({
       request: YoutubeRequest,
       item: z.ZodType<T>,
       { limit, cursor }: PageRequest,
-    ): Promise<Paged<T>> => {
+      { pageSize, until = () => false }: PageWalk<T>,
+    ): Promise<Page<T>> => {
       const pageSchema = z.object({
         items: z.array(item).default([]),
         nextPageToken: z.string().optional(),
@@ -258,7 +263,7 @@ export const youtube = defineResource({
             path: request.path,
             query: {
               ...request.query,
-              maxResults: String(Math.min(limit - items.length, PAGE_SIZE_MAX)),
+              maxResults: String(Math.min(limit - items.length, pageSize)),
               ...(pageToken === undefined ? {} : { pageToken }),
             },
           },
@@ -266,7 +271,7 @@ export const youtube = defineResource({
         );
         items.push(...page.items);
         pageToken = page.nextPageToken;
-      } while (pageToken !== undefined && items.length < limit);
+      } while (pageToken !== undefined && items.length < limit && !until(items));
       return { items, cursor: pageToken };
     };
 
