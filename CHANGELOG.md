@@ -6,7 +6,7 @@ What changed in each release of `@duyquangnvx/youtube-cli`, newest first. Each c
 
 ### Changed
 
-- `yt --help` states that every Command Line `yt` prints, such as a `next` call or an `UPLOAD_UNFINISHED` `finish` line, is quoted for POSIX sh (bash, zsh, Git Bash), not PowerShell or cmd.exe, and what to do from another shell.
+- `yt --help` states that every Command Line `yt` prints, such as a `next` call or an `UPLOAD_UNFINISHED` `finish` line, is quoted for POSIX sh (sh, bash, zsh, Git Bash), not PowerShell or cmd.exe, and what to do from another shell.
 
 ### Fixed
 
