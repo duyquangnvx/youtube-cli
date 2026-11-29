@@ -3,9 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, onTestFinished, test } from "vitest";
+import { z } from "zod";
 
 import { cli } from "../cli.ts";
-import { googleError, type GoogleAnswer, type GoogleRequest } from "../testing/google.ts";
+import {
+  CHANNELS,
+  channelList,
+  googleError,
+  startGoogle,
+  type GoogleAnswer,
+  type GoogleRequest,
+} from "../testing/google.ts";
 import {
   PLAYLIST_ITEMS,
   playlistItemAnswer,
@@ -72,14 +80,16 @@ interface Extras {
   readonly thumbnails?: readonly GoogleAnswer[];
   readonly lookups?: readonly GoogleAnswer[];
   readonly inserts?: readonly GoogleAnswer[];
+  readonly videoId?: string;
 }
 
 const uploading = ({
   thumbnails = [thumbnailSet(VIDEO_ID)],
   lookups = [playlistList([{ id: PLAYLIST, title: "Book one" }])],
   inserts = [playlistItemAnswer({ ...ADDED_ITEM })],
+  videoId,
 }: Extras = {}) => {
-  const session = resumableSession();
+  const session = resumableSession(videoId === undefined ? {} : { videoId });
   return signedIn(cli, [ALICE], {
     routes: {
       ...session.answers,
@@ -160,7 +170,7 @@ test("a thumbnail YouTube refuses after the Video exists fails UPLOAD_UNFINISHED
       {
         step: "thumbnail",
         code: "YOUTUBE_FORBIDDEN",
-        finish: `yt video thumbnail set ${VIDEO_ID} '${image.replace("1's", String.raw`1'\''s`)}' --account ${ALICE.id}`,
+        finish: `yt video thumbnail set --id ${VIDEO_ID} --image '${image.replace("1's", String.raw`1'\''s`)}' --account ${ALICE.id}`,
       },
     ],
   });
@@ -180,7 +190,7 @@ test("a Playlist item insert YouTube refuses after the Video exists fails UPLOAD
     fake.options(),
   );
 
-  const finish = `yt playlist item add ${PLAYLIST} ${VIDEO_ID} --account ${ALICE.id}`;
+  const finish = `yt playlist item add --playlist ${PLAYLIST} --video ${VIDEO_ID} --account ${ALICE.id}`;
   expect(exitCode).toBe(1);
   expect(error?.code).toBe("UPLOAD_UNFINISHED");
   expect(error?.message).toContain(full);
@@ -316,4 +326,105 @@ test("on a terminal an upload with --thumbnail and --playlist also prints the th
       `in Playlist ${PLAYLIST} at position 0`,
     ].join("\n"),
   );
+});
+
+const Unfinished = z.object({
+  failed: z.array(
+    z.object({
+      step: z.enum(["thumbnail", "playlist"]),
+      code: z.string(),
+      finish: z.string(),
+      hint: z.string().optional(),
+      details: z.json().optional(),
+    }),
+  ),
+});
+
+const finishesOf = (details: unknown): readonly string[] =>
+  Unfinished.parse(details).failed.map(({ finish }) => finish);
+
+const DASHED_ID = "-abcdefghij";
+
+const argvOf = (line: string): readonly string[] =>
+  (line.match(/'[^']*'|\S+/g) ?? [])
+    .slice(1)
+    .map((word) => (word.startsWith("'") ? word.slice(1, -1) : word));
+
+test("finish lines name every value by its flag, so a Video id that starts with - parses back as the same call", async () => {
+  const fake = await uploading({
+    videoId: DASHED_ID,
+    thumbnails: [forbidden("forbidden", UNVERIFIED)],
+    inserts: [forbidden("playlistContainsMaximumNumberOfVideos", "Full.")],
+    lookups: [
+      playlistList([{ id: PLAYLIST, title: "Book one" }]),
+      playlistList([{ id: PLAYLIST, title: "Book one" }]),
+    ],
+  });
+  const video = await videoFile();
+  const image = await fileIn("cover 1.png", PNG);
+
+  const { exitCode, error } = await cli.run(
+    uploadArgs(video, "--thumbnail", image, "--playlist", PLAYLIST),
+    fake.options(),
+  );
+
+  expect(exitCode).toBe(1);
+  const [thumbnailLine = "", playlistLine = ""] = finishesOf(error?.details);
+  expect(thumbnailLine).toBe(
+    `yt video thumbnail set --id ${DASHED_ID} --image '${image}' --account ${ALICE.id}`,
+  );
+  expect(playlistLine).toBe(
+    `yt playlist item add --playlist ${PLAYLIST} --video ${DASHED_ID} --account ${ALICE.id}`,
+  );
+  const thumbnailRun = await cli.run([...argvOf(thumbnailLine), "--dry-run"], fake.options());
+  expect(thumbnailRun.exitCode).toBe(0);
+  expect(JSON.parse(thumbnailRun.stdout)).toMatchObject({ id: DASHED_ID });
+  const playlistRun = await cli.run([...argvOf(playlistLine), "--dry-run"], fake.options());
+  expect(playlistRun.exitCode).toBe(0);
+  expect(JSON.parse(playlistRun.stdout)).toMatchObject({
+    playlist: { id: PLAYLIST },
+    videoId: DASHED_ID,
+  });
+});
+
+test("with YT_TOKEN set, finish lines leave --account out, as the token names the Channel", async () => {
+  const session = resumableSession();
+  const google = await startGoogle({
+    ...session.answers,
+    [`GET ${CHANNELS}`]: [channelList(ALICE)],
+    [`POST ${THUMBNAILS_SET}`]: [forbidden("forbidden", UNVERIFIED)],
+  });
+  onTestFinished(google.dispose);
+  const video = await videoFile();
+  const image = await fileIn("cover 1.png", PNG);
+
+  const { exitCode, error } = await cli.run(
+    ["video", "upload", video, "--title", "Chapter 1", "--no-made-for-kids", "--thumbnail", image],
+    google.options({ YT_TOKEN: "ya29.from-env" }),
+  );
+
+  expect(exitCode).toBe(1);
+  expect(finishesOf(error?.details)).toEqual([
+    `yt video thumbnail set --id ${VIDEO_ID} --image '${image}'`,
+  ]);
+  expect(error?.hint).not.toContain("--account");
+});
+
+test("a failed step keeps its own error's hint and details, such as QUOTA_EXCEEDED's retryAt", async () => {
+  const fake = await uploading({
+    inserts: [googleError({ httpCode: 403, reason: "quotaExceeded", message: "Quota spent." })],
+  });
+  const video = await videoFile();
+
+  const { exitCode, error } = await cli.run(
+    uploadArgs(video, "--playlist", PLAYLIST),
+    fake.options(),
+  );
+
+  expect(exitCode).toBe(1);
+  const [failed] = Unfinished.parse(error?.details).failed;
+  expect(failed?.code).toBe("QUOTA_EXCEEDED");
+  expect(typeof failed?.hint).toBe("string");
+  expect(failed?.details).toMatchObject({ reason: "quotaExceeded" });
+  expect(z.object({ retryAt: z.string() }).safeParse(failed?.details).success).toBe(true);
 });

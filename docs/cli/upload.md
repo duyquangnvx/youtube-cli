@@ -1,6 +1,6 @@
 # Uploading a Video
 
-`yt video upload <file> --title <title> --no-made-for-kids --account <channel>` uploads a video file as a new Video on the Channel and prints the new Video as `{"id","url","title","privacy","publishedAt","uploadStatus"}`, with `privacy` and its time as [`video get`](videos.md) gives them: a Scheduled Video has `privacy: "scheduled"` and `scheduledAt` in place of `publishedAt`. YouTube lets a Channel upload only so many Videos a day, so check the call with `--dry-run` first: it prints the file and the Video that would be created, and sends nothing.
+`yt video upload <file> --title <title> --no-made-for-kids --account <channel>` uploads a video file as a new Video on the Channel and prints the new Video as `{"id","url","title","privacy","publishedAt","uploadStatus"}`, with `privacy` and its time as [`video get`](videos.md) gives them: a Scheduled Video has `privacy: "scheduled"` and `scheduledAt` in place of `publishedAt`. YouTube lets a Channel upload only so many Videos a day, so check the call with `--dry-run` first: it prints the file and the Video that would be created, and changes nothing. It sends nothing either, except with `--playlist`, when it reads the Playlist to check it.
 
 ## What to pass
 
@@ -24,7 +24,15 @@ With `--thumbnail` the result also has `thumbnail`, the `{"url","width","height"
 
 `--thumbnail` and `--playlist` are steps that run once YouTube has created the Video, thumbnail first. Before the upload starts, `yt` checks that the image is a JPEG or PNG of at most 50 MB and that the Playlist is the Channel's own, so a wrong input fails before it spends one of the Channel's daily uploads; `--dry-run` shows both. A Playlist made moments ago can still fail `PLAYLIST_NOT_FOUND` here, because YouTube does not show it yet: run the same call again in a few seconds.
 
-A step that fails after the Video exists fails the call `UPLOAD_UNFINISHED` (exit 1), and the other step still runs. `details.video` is the new Video as a successful upload prints it, and `details.failed` lists each step that failed as `{"step","code","message","finish"}`: `step` is `thumbnail` or `playlist`, `code` and `message` are that step's own error, and `finish` is the call that does that step alone, also named in the hint. Do not run the upload again, as it would upload a second copy: fix what `code` says, then run `finish`.
+Each costs daily quota on top of the upload's: checking the Playlist costs 1 unit, on `--dry-run` too. Setting the thumbnail costs 50, and adding the Playlist item 50.
+
+A step that fails after the Video exists fails the call `UPLOAD_UNFINISHED` (exit 1), and the other step still runs. `details.video` is the new Video as a successful upload prints it, and `details.failed` lists each step that failed as `{"step","code","message","hint"?,"details"?,"finish"}`:
+
+- `step` is `thumbnail` or `playlist`.
+- `code`, `message`, `hint` and `details` are that step's own error, such as `details.retryAt` for `QUOTA_EXCEEDED`.
+- `finish` is the call that does that step alone, also named in the hint. It names every value by its flag (`--id`, `--video`), so an id that starts with `-` stays a value. It names `--account` only when the upload did.
+
+Do not run the upload again, as it would upload a second copy: fix what `code` says, wait until `details.retryAt` when it is set, then run `finish`.
 
 `YOUTUBE_FORBIDDEN` on the thumbnail step usually means the Channel is not verified, as YouTube sets custom thumbnails only on a verified Channel: tell the user to verify it at <https://www.youtube.com/verify>. Until then the Video keeps the thumbnail YouTube picks. The other codes are in [editing-videos.md](editing-videos.md#when-it-fails), [playlists.md](playlists.md) and [README.md](README.md#when-youtube-refuses-a-call).
 

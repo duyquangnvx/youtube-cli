@@ -1,12 +1,7 @@
 import { CliError, defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { auth } from "./auth.ts";
-import { PlaylistId, PlaylistItem, playlists } from "./playlists.ts";
-import { Thumbnail, thumbnails } from "./thumbnail.ts";
 import {
-  PUBLISH_AT_STAYS_PRIVATE,
-  publishAtStaysPrivate,
   scheduleFromYoutube,
   Time,
   UploadStatus,
@@ -27,81 +22,15 @@ const FIRST_RESUME_WAIT_MS = 1000;
 const RECEIVED_RANGE = /^bytes=0-(\d+)$/;
 const WATCH_URL = "https://www.youtube.com/watch?v=";
 
-export const UploadInput = z
-  .object({
-    file: z.string().min(1).describe("Path to the video file to upload"),
-    ...VideoMetadata.shape,
-    thumbnail: z
-      .string()
-      .min(1)
-      .optional()
-      .describe("Path to a JPEG or PNG image of at most 50 MB to set as the Video's thumbnail"),
-    playlist: PlaylistId.optional().describe(
-      "A Playlist id, PL…, from yt playlist list, to add the new Video to",
-    ),
-  })
-  .refine(publishAtStaysPrivate, PUBLISH_AT_STAYS_PRIVATE);
-
 const UPLOADED_FIELDS = { id: true, title: true, uploadStatus: true } as const;
 const Url = { url: z.string().describe("Where the Video plays on YouTube") };
 const [PublishedVideo, ScheduledVideo] = Video.options;
 
-const CreatedVideo = z.discriminatedUnion("privacy", [
+export const UploadedVideo = z.discriminatedUnion("privacy", [
   PublishedVideo.pick({ ...UPLOADED_FIELDS, privacy: true, publishedAt: true }).extend(Url),
   ScheduledVideo.pick({ ...UPLOADED_FIELDS, privacy: true, scheduledAt: true }).extend(Url),
 ]);
-type CreatedVideo = z.infer<typeof CreatedVideo>;
-
-const FinishedSteps = z.object({
-  thumbnail: Thumbnail.omit({ id: true }).optional().describe("The thumbnail set from --thumbnail"),
-  playlistItem: PlaylistItem.optional().describe(
-    "The Playlist item that holds the Video in the --playlist Playlist",
-  ),
-});
-type FinishedSteps = z.infer<typeof FinishedSteps>;
-
-const [CreatedPublished, CreatedScheduled] = CreatedVideo.options;
-
-export const UploadedVideo = z.discriminatedUnion("privacy", [
-  CreatedPublished.extend(FinishedSteps.shape),
-  CreatedScheduled.extend(FinishedSteps.shape),
-]);
-type UploadedVideo = z.infer<typeof UploadedVideo>;
-
-export interface UploadSteps {
-  readonly thumbnail?: { readonly path: string; readonly image: File };
-  readonly playlist?: PlaylistId;
-}
-
-type StepName = "thumbnail" | "playlist";
-
-interface StepFailure {
-  readonly step: StepName;
-  readonly error: CliError;
-  readonly doing: string;
-  readonly finish: string;
-}
-
-type StepOutcome =
-  | { readonly kind: "done"; readonly finished: FinishedSteps }
-  | { readonly kind: "failed"; readonly failure: StepFailure };
-
-const tryStep = async (
-  run: () => Promise<FinishedSteps>,
-  failure: Omit<StepFailure, "error">,
-): Promise<StepOutcome> => {
-  try {
-    return { kind: "done", finished: await run() };
-  } catch (error) {
-    if (!(error instanceof CliError)) throw error;
-    return { kind: "failed", failure: { ...failure, error } };
-  }
-};
-
-const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
-
-const shellWord = (word: string): string =>
-  SHELL_SAFE.test(word) ? word : `'${word.replaceAll("'", String.raw`'\''`)}'`;
+export type UploadedVideo = z.infer<typeof UploadedVideo>;
 
 const InsertedVideo = z.object({
   id: VideoId,
@@ -157,13 +86,8 @@ const insertOf = (video: VideoMetadata) => ({
 });
 
 export const upload = defineResource({
-  uses: { youtube, auth, thumbnails, playlists },
+  uses: { youtube },
   errors: {
-    UPLOAD_UNFINISHED: {
-      exit: "failure",
-      description:
-        "The Video was uploaded, but setting its thumbnail or adding it to the Playlist failed; details.video is the Video and details.failed names each failed step. Finish those steps with the commands the hint names: re-running the upload uploads the Video again.",
-    },
     YOUTUBE_INVALID: youtubeErrors.YOUTUBE_INVALID,
     UPLOAD_STALLED: {
       exit: "retryable",
@@ -320,7 +244,7 @@ export const upload = defineResource({
       }
     };
 
-    const createVideo = async (file: File, video: VideoMetadata): Promise<CreatedVideo> => {
+    const createVideo = async (file: File, video: VideoMetadata): Promise<UploadedVideo> => {
       const answer = await sendFile(file, video);
       const { id, snippet, status } = await answer.read(InsertedVideo);
       return {
@@ -332,83 +256,6 @@ export const upload = defineResource({
       };
     };
 
-    const finishSteps = async (
-      videoId: VideoId,
-      { thumbnail, playlist }: UploadSteps,
-    ): Promise<readonly StepOutcome[]> => {
-      const account = shellWord(ctx.auth.account?.key ?? "<channel>");
-      const thumbnailOutcome =
-        thumbnail === undefined
-          ? []
-          : [
-              await tryStep(
-                async () => {
-                  const { id: _, ...set } = await ctx.thumbnails.set(videoId, thumbnail.image);
-                  return { thumbnail: set };
-                },
-                {
-                  step: "thumbnail",
-                  doing: "setting its thumbnail",
-                  finish: `yt video thumbnail set ${videoId} ${shellWord(thumbnail.path)} --account ${account}`,
-                },
-              ),
-            ];
-      const playlistOutcome =
-        playlist === undefined
-          ? []
-          : [
-              await tryStep(
-                async () => ({ playlistItem: await ctx.playlists.addItem(playlist, videoId) }),
-                {
-                  step: "playlist",
-                  doing: `adding it to Playlist ${playlist}`,
-                  finish: `yt playlist item add ${playlist} ${videoId} --account ${account}`,
-                },
-              ),
-            ];
-      return [...thumbnailOutcome, ...playlistOutcome];
-    };
-
-    const unfinished = (video: CreatedVideo, failures: readonly StepFailure[]): CliError =>
-      ctx.fail(
-        "UPLOAD_UNFINISHED",
-        `Video ${video.id} was uploaded, but ${failures
-          .map(({ doing, error }) => `${doing} failed with ${error.code}: ${error.message}`)
-          .join("; and ")}`,
-        {
-          ...(failures[0] === undefined ? {} : { cause: failures[0].error }),
-          hint: `Do not re-run the upload: Video ${video.id} exists, and a re-run uploads it again. Once the cause is fixed, finish with ${failures
-            .map(({ finish }) => finish)
-            .join(" and ")}`,
-          details: {
-            video,
-            failed: failures.map(({ step, error, finish }) => ({
-              step,
-              code: error.code,
-              message: error.message,
-              finish,
-            })),
-          },
-        },
-      );
-
-    const uploadVideo = async (
-      file: File,
-      video: VideoMetadata,
-      steps: UploadSteps,
-    ): Promise<UploadedVideo> => {
-      const created = await createVideo(file, video);
-      const outcomes = await finishSteps(created.id, steps);
-      const failures = outcomes.flatMap((outcome) =>
-        outcome.kind === "failed" ? [outcome.failure] : [],
-      );
-      if (failures.length > 0) throw unfinished(created, failures);
-      return outcomes.reduce<UploadedVideo>(
-        (done, outcome) => (outcome.kind === "done" ? { ...done, ...outcome.finished } : done),
-        created,
-      );
-    };
-
-    return { video: uploadVideo };
+    return { video: createVideo };
   },
 });

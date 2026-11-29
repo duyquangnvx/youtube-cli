@@ -43,6 +43,7 @@ interface SessionOptions {
   readonly troubles?: readonly Trouble[];
   readonly queries?: "answer" | Answer;
   readonly startAnswer?: GoogleAnswers[string];
+  readonly videoId?: string;
 }
 
 export interface ResumableSession {
@@ -61,6 +62,7 @@ export const resumableSession = ({
   troubles = [],
   queries = "answer",
   startAnswer,
+  videoId = VIDEO_ID,
 }: SessionOptions = {}): ResumableSession => {
   const puts: GoogleRequest[] = [];
   let parts: Uint8Array[] = [];
@@ -75,7 +77,7 @@ export const resumableSession = ({
       httpCode: 200,
       body: {
         kind: "youtube#video",
-        id: VIDEO_ID,
+        id: videoId,
         snippet: { publishedAt: UPLOADED_AT, channelId: ALICE.id, ...started.snippet },
         status: {
           uploadStatus: "uploaded",
