@@ -21,26 +21,20 @@ When asked what is new in `yt`, or after `yt update`, read the file the `changel
 
 ## Commands
 
-Every command acts as one Channel, named with `--account` by handle or id; writes must name it. The page in the docs folder says how to use each one, `yt <command> --help` gives its flags.
+<!-- Name every command as an inline `yt <command>` span, and only commands that exist: src/ship.test.ts checks this table against `yt --schema`. -->
 
-| Task                                   | Commands                                                                                                | Docs page               |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------- |
-| Sign a Channel in or out, list them    | `yt auth login`, `yt auth status`, `yt auth logout`                                                     | `sign-in.md`            |
-| Read a Channel's counts                | `yt channel get`                                                                                        | `sign-in.md`            |
-| Find and read Videos                   | `yt video list`, `yt video get`                                                                         | `videos.md`             |
-| Upload or schedule a Video             | `yt video upload`                                                                                       | `upload.md`             |
-| Edit, re-thumbnail or delete a Video   | `yt video update`, `yt video thumbnail set`, `yt video delete`                                          | `editing-videos.md`     |
-| Manage Playlists and their order       | `yt playlist list`, `yt playlist get`, `yt playlist create`, `yt playlist update`, `yt playlist delete` | `playlists.md`          |
-| Put Videos in a Playlist, reorder them | `yt playlist item add`, `yt playlist item move`, `yt playlist item remove`                              | `playlists.md`          |
-| Read Comments, Held Comments, replies  | `yt comment list`, `yt comment replies`                                                                 | `comments.md`           |
-| Answer, moderate or delete Comments    | `yt comment reply`, `yt comment moderate`, `yt comment delete`                                          | `answering-comments.md` |
-| Report Insights                        | `yt insight channel`, `yt insight video`, `yt insight top`                                              | `insights.md`           |
-| Install or upgrade `yt` and this Skill | `yt setup`, `yt update`                                                                                 | the lines above         |
+The docs folder's `README.md` sends each task to its page and lists the workflows.
 
-## Workflows
-
-- **An audiobook's chapters**: one Playlist per book, one `yt video upload` per chapter with `--input`, `--publish-at` and `--playlist`, then `yt playlist item move` to fix the order. Follow the steps in `upload.md`, section "Uploading an audiobook's chapters".
-- **Releasing a Video later**: upload it with `--publish-at`, list what is queued with `yt video list --privacy scheduled`, and move or drop a schedule with `yt video update` (`editing-videos.md`, "Scheduling").
-- **Working the review queue**: `yt comment list --held`, then `yt comment moderate` with `--publish` or `--reject`, banning an author only when the user asks (`answering-comments.md`).
-- **Answering viewers**: `yt comment list --unanswered`, `yt comment replies` for the thread, then `yt comment reply` once the user approves each answer.
-- **Reporting on a Channel**: `yt channel get` for its totals, `yt insight channel` and `yt insight top` over the period the user names, with `--revenue` when they ask about earnings (`insights.md`).
+| Task                                   | Commands                                                                                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Sign a Channel in or out, list them    | `yt auth login`, `yt auth status`, `yt auth logout`                                                     |
+| Read a Channel's counts                | `yt channel get`                                                                                        |
+| Find and read Videos                   | `yt video list`, `yt video get`                                                                         |
+| Upload or schedule a Video             | `yt video upload`                                                                                       |
+| Edit, re-thumbnail or delete a Video   | `yt video update`, `yt video thumbnail set`, `yt video delete`                                          |
+| Manage Playlists                       | `yt playlist list`, `yt playlist get`, `yt playlist create`, `yt playlist update`, `yt playlist delete` |
+| Put Videos in a Playlist, reorder them | `yt playlist item add`, `yt playlist item move`, `yt playlist item remove`                              |
+| Read Comments, Held Comments, replies  | `yt comment list`, `yt comment replies`                                                                 |
+| Answer, moderate or delete Comments    | `yt comment reply`, `yt comment moderate`, `yt comment delete`                                          |
+| Report Insights                        | `yt insight channel`, `yt insight video`, `yt insight top`                                              |
+| Install or upgrade `yt` and this Skill | `yt setup`, `yt update`                                                                                 |

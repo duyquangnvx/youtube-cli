@@ -29,6 +29,9 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
+const readSkill = (): Promise<string> =>
+  readFile(new URL("../skills/yt/SKILL.md", import.meta.url), "utf8");
+
 const fakeRegistry =
   (prefix: string): NpmRun =>
   async (args) => {
@@ -56,7 +59,7 @@ test("the README gives the Setup Line", async () => {
 
 test("the Skill holds the Skill Header of this agentcli", async () => {
   const { frontmatter, body } = skillHeaderOf(cli);
-  const skill = await readFile(new URL("../skills/yt/SKILL.md", import.meta.url), "utf8");
+  const skill = await readSkill();
 
   expect(skill).toContain(`\n${frontmatter}\n---\n`);
   expect(skill).toContain(body);
@@ -64,9 +67,6 @@ test("the Skill holds the Skill Header of this agentcli", async () => {
 
 const COMMAND_SPAN = /`yt ([^`]+)`/gu;
 const COMMAND_WORD = /^[a-z]+$/u;
-
-const readSkill = (): Promise<string> =>
-  readFile(new URL("../skills/yt/SKILL.md", import.meta.url), "utf8");
 
 const schemaCommands = (): string[] => cli.schema().commands.map((command) => command.command);
 

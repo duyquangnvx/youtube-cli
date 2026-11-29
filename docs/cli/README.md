@@ -45,3 +45,11 @@
 - [editing-videos.md](editing-videos.md): change a Video's metadata, privacy and schedule, replace its thumbnail, and delete it.
 - [comments.md](comments.md): list a Channel's or a Video's Comments, Held Comments and those not yet answered, and read a Comment's replies.
 - [answering-comments.md](answering-comments.md): reply to a Comment as the Channel, publish or reject a Comment and ban its author, and delete the Channel's own Comments.
+
+## Workflows
+
+- An audiobook's chapters: one `yt video upload` per chapter into the book's Playlist, then `yt playlist item move` to fix the order ([upload.md](upload.md#uploading-an-audiobooks-chapters)).
+- Releasing a Video later: upload it with `--publish-at` ([upload.md](upload.md#what-to-pass)), see what is queued with `yt video list --privacy scheduled` ([videos.md](videos.md#listing)), and move or drop a schedule with `yt video update` ([editing-videos.md](editing-videos.md#scheduling)).
+- Working the review queue: `yt comment list --held` ([comments.md](comments.md#listing-comments)), then `yt comment moderate` ([answering-comments.md](answering-comments.md#moderating)).
+- Answering viewers: `yt comment list --unanswered` and `yt comment replies` ([comments.md](comments.md)), then `yt comment reply` ([answering-comments.md](answering-comments.md#replying)).
+- Reporting on a Channel: `yt channel get` for its totals ([sign-in.md](sign-in.md)), and `yt insight channel` and `yt insight top` over a period ([insights.md](insights.md#commands)).

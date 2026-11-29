@@ -38,13 +38,12 @@ Do not run the upload again, as it would upload a second copy: fix what `code` s
 
 ## Uploading an audiobook's chapters
 
-`yt` knows nothing of books: an audiobook is one Playlist with one Video per chapter, uploaded one `video upload` call at a time.
+`yt` knows nothing of books: an audiobook is one Playlist (`--playlist`) with one Video per chapter, each its own `video upload` call with its fields, `publishAt` included, in a JSON file passed as `--input` ([What to pass](#what-to-pass)). A batch adds these steps:
 
-1. Find the book's Playlist with `yt playlist list --account <channel>`, or create it with `yt playlist create --title <book> --account <channel>` once the user agrees. A Playlist made moments ago may fail `PLAYLIST_NOT_FOUND` for a few seconds.
-2. For each chapter, write its metadata to a JSON file, such as `{"title":"Book: Chapter 2","description":"...","tags":["audiobook"],"language":"vi","madeForKids":false,"publishAt":"2026-12-01T19:00:00+07:00"}`. Ask the user for `madeForKids` and the release times; spread `publishAt` as they say, each in the future.
-3. Run every chapter's call with `--dry-run`, `yt video upload <file> --input @<chapter>.json --playlist <playlist> --account <channel> --dry-run`, show the user the whole batch, and wait for their approval.
-4. Upload the chapters in order, one call at a time, each as its dry run named it. `--playlist` adds each Video at the Playlist's end, so chapters uploaded in order land in order. Stop at the first failure and act on its code below: on `UPLOAD_UNFINISHED` run its `finish` calls, on `UPLOAD_UNCONFIRMED` look for the chapter in `yt video list` before uploading it again, and on `UPLOAD_LIMIT_REACHED` or `QUOTA_EXCEEDED` tell the user which chapters are left and when they can go.
-5. Check the order with `yt playlist get <playlist>` a little after the last upload, and put a chapter in place with `yt playlist item move <item> --position <n>` ([playlists.md](playlists.md#add-move-and-remove-playlist-items)).
+1. Dry-run every chapter's call and show the user the whole batch before uploading any.
+2. Upload the chapters in chapter order, one call at a time: `--playlist` adds each Video at the Playlist's end, so they land in order.
+3. Stop at the first failure and act on its code in [When it fails](#when-it-fails), or [Thumbnail and Playlist](#thumbnail-and-playlist) for `UPLOAD_UNFINISHED`. On `UPLOAD_LIMIT_REACHED` or `QUOTA_EXCEEDED`, tell the user which chapters are left and when they can go (`details.retryAt`).
+4. Check the order with `yt playlist get <playlist>`: it is checked once every uploaded chapter's `playlistItem.id` is in the list at the position the user wants. While one is missing, YouTube does not show it yet: run `playlist get` again in a few seconds. Put a chapter in place with `yt playlist item move <item> --position <n>` ([playlists.md](playlists.md#add-move-and-remove-playlist-items)).
 
 ## When it fails
 
