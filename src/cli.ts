@@ -8,6 +8,7 @@ import { channelCommands } from "./commands/channel.ts";
 import { videoCommands } from "./commands/video.ts";
 import { playlistCommands } from "./commands/playlist.ts";
 import { insightCommands } from "./commands/insight.ts";
+import { videoUpload } from "./commands/video-upload.ts";
 
 const { setup, update } = globalSetup();
 
@@ -19,7 +20,7 @@ export const cli = createCli({
     auth: authCommands,
     channel: channelCommands,
     playlist: playlistCommands,
-    video: videoCommands,
+    video: { ...videoCommands, upload: videoUpload },
     insight: insightCommands,
     setup,
     update,

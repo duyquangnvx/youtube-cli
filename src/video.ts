@@ -32,10 +32,10 @@ const IsoDuration = z.string().transform((duration, ctx) => {
   );
 });
 
-const Time = z.iso.datetime({ offset: true });
+export const Time = z.iso.datetime({ offset: true });
 
-const YoutubePrivacy = z.enum(["public", "unlisted", "private"]);
-const UploadStatus = z.enum(["uploaded", "processed", "failed", "rejected", "deleted"]);
+export const YoutubePrivacy = z.enum(["public", "unlisted", "private"]);
+export const UploadStatus = z.enum(["uploaded", "processed", "failed", "rejected", "deleted"]);
 const ProcessingStatus = z.enum(["processing", "succeeded", "failed", "terminated"]);
 
 const VIDEO_PARTS = "snippet,status,statistics,contentDetails,processingDetails";
@@ -56,7 +56,7 @@ const YoutubeVideo = z.object({
     uploadStatus: UploadStatus,
     privacyStatus: YoutubePrivacy,
     publishAt: Time.optional(),
-    madeForKids: z.boolean(),
+    madeForKids: z.boolean().optional(),
   }),
   statistics: z.object({
     viewCount: CountString,
@@ -105,7 +105,10 @@ const VideoFields = SummaryFields.extend({
     .string()
     .nullable()
     .describe("The language spoken in the Video, as a BCP-47 code; null when unset"),
-  madeForKids: z.boolean().describe("Whether the Video is made for kids"),
+  madeForKids: z
+    .boolean()
+    .nullable()
+    .describe("Whether YouTube treats the Video as made for kids; null until it has decided"),
   likeCount: Count.nullable().describe("Likes; null when the Channel hides them"),
   commentCount: Count.nullable().describe("Comments; null when comments are off"),
   uploadStatus: UploadStatus.describe(
@@ -133,6 +136,18 @@ export type VideoSummary = z.infer<typeof VideoSummary>;
 type Schedule =
   | { readonly privacy: z.infer<typeof YoutubePrivacy>; readonly publishedAt: string }
   | { readonly privacy: "scheduled"; readonly scheduledAt: string };
+
+type YoutubeSchedule = Pick<YoutubeVideo["status"], "privacyStatus" | "publishAt"> &
+  Pick<YoutubeVideo["snippet"], "publishedAt">;
+
+export const scheduleFromYoutube = ({
+  privacyStatus,
+  publishAt,
+  publishedAt,
+}: YoutubeSchedule): Schedule =>
+  privacyStatus === "private" && publishAt !== undefined
+    ? { privacy: "scheduled", scheduledAt: publishAt }
+    : { privacy: privacyStatus, publishedAt };
 
 const scheduleOf = (video: Video): Schedule =>
   video.privacy === "scheduled"
@@ -163,7 +178,7 @@ const videoOf = ({
     categoryId: snippet.categoryId,
     language: snippet.defaultLanguage ?? null,
     audioLanguage: snippet.defaultAudioLanguage ?? null,
-    madeForKids: status.madeForKids,
+    madeForKids: status.madeForKids ?? null,
     durationSeconds: contentDetails.duration,
     viewCount: statistics.viewCount,
     likeCount: statistics.likeCount ?? null,
@@ -171,9 +186,8 @@ const videoOf = ({
     uploadStatus: status.uploadStatus,
     processingStatus: processingDetails?.processingStatus ?? null,
   };
-  return status.privacyStatus === "private" && status.publishAt !== undefined
-    ? { ...fields, privacy: "scheduled", scheduledAt: status.publishAt }
-    : { ...fields, privacy: status.privacyStatus, publishedAt: snippet.publishedAt };
+  const schedule = scheduleFromYoutube({ ...status, publishedAt: snippet.publishedAt });
+  return { ...fields, ...schedule };
 };
 
 const YOUTUBE_MAX_RESULTS = 50;

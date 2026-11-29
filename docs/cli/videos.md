@@ -22,7 +22,7 @@ Viewers see neither a `private` nor a `scheduled` Video.
 
 ## One Video
 
-`yt video get <id>` returns the Video's `title`, `description`, `tags`, `categoryId`, `language` (of the title and description) and `audioLanguage`, `privacy`, `publishedAt` or `scheduledAt`, `madeForKids`, `durationSeconds`, `viewCount`, `likeCount`, `commentCount`, `uploadStatus` and `processingStatus`. It costs 1 unit.
+`yt video get <id>` returns the Video's `title`, `description`, `tags`, `categoryId`, `language` (of the title and description) and `audioLanguage`, `privacy`, `publishedAt` or `scheduledAt`, `madeForKids` (`null` until YouTube has decided, as just after the Video was uploaded), `durationSeconds`, `viewCount`, `likeCount`, `commentCount`, `uploadStatus` and `processingStatus`. It costs 1 unit.
 
 - `null` means YouTube reports no value: a language never set, likes the Channel hides, comments that are off, or processing YouTube does not report.
 - `durationSeconds` is 0 until YouTube has processed the upload.
