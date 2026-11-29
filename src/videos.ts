@@ -1,4 +1,4 @@
-import { defineResource, type FailOptions } from "@duyquangnvx/agentcli";
+import { defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { channels } from "./channels.ts";
@@ -271,11 +271,9 @@ const partsOf = (
   status: statusOf(status, edits),
 });
 
-type Lookup = FailOptions<z.ZodObject>["run"];
-
 export interface Videos {
   readonly list: (page: PageRequest, filter: Filter) => Promise<ListedPage<VideoSummary>>;
-  readonly get: (id: VideoId, lookup?: Lookup) => Promise<Video>;
+  readonly get: (id: VideoId, listLine?: string) => Promise<Video>;
   readonly findMany: (ids: readonly string[]) => Promise<readonly Video[]>;
   readonly replace: (id: VideoId, edits: VideoEdits) => Promise<Video>;
   readonly remove: (id: VideoId) => Promise<void>;
@@ -295,13 +293,12 @@ export const videos = defineResource({
       );
       return items;
     };
-    const wholeById = async (id: VideoId, lookup?: Lookup): Promise<WholeVideo> => {
+    const wholeById = async (id: VideoId, listLine?: string): Promise<WholeVideo> => {
       const [video] = await wholeByIds([id]);
       if (video === undefined) {
         throw ctx.fail("YOUTUBE_NOT_FOUND", `YouTube has no Video with id ${id}.`, {
           details: { id },
-          hint: "Check the id: the Video was deleted, or it is not this Channel's to see.",
-          ...(lookup === undefined ? {} : { run: lookup }),
+          hint: `Check the id: the Video was deleted, or it is not this Channel's to see.${listLine === undefined ? "" : ` Run: ${listLine}`}`,
         });
       }
       return video;
@@ -338,7 +335,7 @@ export const videos = defineResource({
         }
         return listed(undefined);
       },
-      get: async (id, lookup) => videoOf(await wholeById(id, lookup)),
+      get: async (id, listLine) => videoOf(await wholeById(id, listLine)),
       findMany: async (ids) => (ids.length === 0 ? [] : byIds(ids)),
       replace: async (id, edits) => {
         const current = await wholeById(id);

@@ -2,8 +2,9 @@ import { CliError, defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { auth } from "../auth.ts";
+import { itemAdd } from "./playlist-item.ts";
+import { thumbnailSet } from "./video-edit.ts";
 import { PlaylistId, PlaylistItem, playlists, type CountedPlaylist } from "../playlists.ts";
-import { shellLine } from "../shell-line.ts";
 import { Thumbnail, thumbnails } from "../thumbnails.ts";
 import { upload, UploadedVideo } from "../upload.ts";
 import {
@@ -164,8 +165,6 @@ export const videoUpload = defineCommand({
   },
   apply: async ({ file, video, thumbnail, playlist }, ctx) => {
     const account = ctx.auth.account?.key;
-    const finishLine = (words: readonly string[]): string =>
-      shellLine(["yt", ...words, ...(account === undefined ? [] : ["--account", account])]);
 
     const runSteps = async (videoId: VideoId): Promise<readonly StepOutcome[]> => [
       ...(thumbnail === undefined
@@ -179,15 +178,11 @@ export const videoUpload = defineCommand({
               {
                 step: "thumbnail",
                 doing: "setting its thumbnail",
-                finish: finishLine([
-                  "video",
-                  "thumbnail",
-                  "set",
-                  "--id",
-                  videoId,
-                  "--image",
-                  thumbnail.path,
-                ]),
+                finish: ctx.commandLine(thumbnailSet, {
+                  id: videoId,
+                  image: thumbnail.path,
+                  account,
+                }),
               },
             ),
           ]),
@@ -199,15 +194,11 @@ export const videoUpload = defineCommand({
               {
                 step: "playlist",
                 doing: `adding it to Playlist ${playlist.id}`,
-                finish: finishLine([
-                  "playlist",
-                  "item",
-                  "add",
-                  "--playlist",
-                  playlist.id,
-                  "--video",
-                  videoId,
-                ]),
+                finish: ctx.commandLine(itemAdd, {
+                  playlist: playlist.id,
+                  video: videoId,
+                  account,
+                }),
               },
             ),
           ]),

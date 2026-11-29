@@ -205,7 +205,7 @@ const update = defineCommand({
     ctx,
   ) => {
     ctx.publishTime.check(publishAt);
-    const before = await ctx.videos.get(id, { command: list, input: {} });
+    const before = await ctx.videos.get(id, ctx.commandLine(list, {}));
     const outcome = newScheduleOf(before, { privacy, publishAt, unschedule });
     if (!outcome.ok && outcome.reason === "published") {
       throw ctx.fail(
@@ -240,11 +240,11 @@ const update = defineCommand({
   },
   apply: ({ id, changes }, ctx) =>
     Object.keys(changes).length === 0
-      ? ctx.videos.get(id, { command: list, input: {} })
+      ? ctx.videos.get(id, ctx.commandLine(list, {}))
       : ctx.videos.replace(id, editsOf(changes)),
 });
 
-const thumbnailSet = defineCommand({
+export const thumbnailSet = defineCommand({
   description:
     "Replace a Video's thumbnail, a Short's included, with a JPEG or PNG image of at most 50 MB.",
   input: z.object({
@@ -274,7 +274,7 @@ const remove = defineCommand({
   target: "id",
   uses: { videos },
   examples: [{ input: { id: "9t4duGG15pE" } }],
-  plan: async ({ id }, ctx) => ({ delete: await ctx.videos.get(id, { command: list, input: {} }) }),
+  plan: async ({ id }, ctx) => ({ delete: await ctx.videos.get(id, ctx.commandLine(list, {})) }),
   apply: async ({ delete: video }, ctx) => {
     await ctx.videos.remove(video.id);
     return video;

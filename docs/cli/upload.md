@@ -30,7 +30,7 @@ A step that fails after the Video exists fails the call `UPLOAD_UNFINISHED` (exi
 
 - `step` is `thumbnail` or `playlist`.
 - `code`, `message` and `details` are that step's own error, such as `details.retryAt` for `QUOTA_EXCEEDED`. `hint` replaces the step error's own hint, which would say to re-run "the same call": it says when to run `finish`, never the upload.
-- `finish` is the call that does that step alone, also named in the hint. It names every value by its flag (`--id`, `--video`), so an id that starts with `-` stays a value. It names `--account` only when the upload did.
+- `finish` is the call that does that step alone, also named in the hint. It writes an id that starts with `-` as its flag (`--id`, `--video`), so it stays a value. It names `--account` only when the upload did.
 
 Do not run the upload again, as it would upload a second copy: fix what `code` says, wait until `details.retryAt` when it is set, then run `finish`.
 

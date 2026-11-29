@@ -59,7 +59,7 @@ const get = defineCommand({
   positionals: ["id"],
   uses: { videos },
   examples: [{ input: { id: "9t4duGG15pE" } }],
-  run: ({ id }, ctx) => ctx.videos.get(id, { command: list, input: {} }),
+  run: ({ id }, ctx) => ctx.videos.get(id, ctx.commandLine(list, {})),
   render: (video) =>
     [
       `${video.title} (${video.id})`,

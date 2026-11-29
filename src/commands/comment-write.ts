@@ -102,8 +102,7 @@ const remove = defineCommand({
         `Comment ${id} is not the Channel's: only the Channel's own Comments can be deleted.`,
         {
           details: { id },
-          hint: "To hide it from viewers, reject it instead.",
-          run: { command: moderate, input: { comment: id, reject: true } },
+          hint: `To hide it from viewers, reject it instead. Run: ${ctx.commandLine(moderate, { comment: id, reject: true })}`,
         },
       );
     return { delete: comment };
