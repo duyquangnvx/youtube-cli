@@ -15,13 +15,13 @@
 
 What a failed login means:
 
-| Code                      | What to do                                                                                                                                            |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LOGIN_DENIED`            | The user declined at Google. Tell them, and log in again only if they ask.                                                                            |
-| `AUTH_TIMEOUT`            | The browser never came back to `yt`. Start again at step 1; the URL must be opened on the machine running `yt`.                                       |
-| `AUTH_PROVIDER_INVALID`   | Google refused the sign-in, or the identity picked has no Channel: the hint says which. Start again at step 1.                                        |
-| `LOGIN_LISTENER_FAILED`   | `yt` could not wait for the browser. Start again at step 1.                                                                                           |
-| `TOKEN_STORE_UNAVAILABLE` | The OS credential store cannot be reached. Ask the user whether to keep refresh tokens in the config folder instead with `AGENTCLI_TOKEN_STORE=file`. |
+| Code                      | What to do                                                                                                                                                                                                  |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LOGIN_DENIED`            | The user declined at Google. Tell them, and log in again only if they ask.                                                                                                                                  |
+| `AUTH_TIMEOUT`            | The browser never came back to `yt`. Start again at step 1; the URL must be opened on the machine running `yt`.                                                                                             |
+| `AUTH_PROVIDER_INVALID`   | Google refused the sign-in, or the identity picked has no Channel: the hint says which. Start again at step 1.                                                                                              |
+| `LOGIN_LISTENER_FAILED`   | `yt` could not wait for the browser, or the browser came back with a redirect that was not this login's (a forged or stale `state`, as from an old tab). Start again at step 1 and use only the newest URL. |
+| `TOKEN_STORE_UNAVAILABLE` | The OS credential store cannot be reached. Ask the user whether to keep refresh tokens in the config folder instead with `AGENTCLI_TOKEN_STORE=file`.                                                       |
 
 Logging in to a Channel already signed in replaces its sign-in, so re-authorising is safe. A Channel whose handle changed keeps working by its id, and shows the new handle after its next login.
 
@@ -38,7 +38,9 @@ Every Channel command takes `--account`, the Channel handle with its `@` or the 
 - `ACCOUNT_REQUIRED` and `AUTH_REQUIRED` list the signed-in Channels. Ask the user which one they mean rather than guessing.
 - `ACCOUNT_AMBIGUOUS` means a handle names several signed-in Channels: use the Channel id.
 
-`yt channel get` shows the Channel a call acts as: its id, handle, title, subscriber count, Video count and total views.
+`yt channel get` shows the Channel a call acts as: its id, handle, title, subscriber count, Video count and total views. `CHANNEL_NOT_FOUND` means YouTube no longer knows a Channel for that sign-in, as after the Channel was deleted: tell the user, and log in again if they want to pick another.
+
+Leave `YT_TOKEN` unset. A token in it is sent instead of any stored sign-in, so it decides the Channel: `--account` then fails `ACCOUNT_WITH_TOKEN`, and every write acts on whichever Channel the token belongs to. If a call fails `ACCOUNT_WITH_TOKEN`, ask the user to remove `YT_TOKEN` from the environment and from `yt`'s env file.
 
 ## Signing in again
 
