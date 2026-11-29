@@ -52,7 +52,6 @@ test("video list reads the Channel's uploads playlist and shows each Video's id,
       title: "Chapter 1",
       privacy: "public",
       publishedAt: "2026-11-20T12:00:00Z",
-      scheduledAt: null,
       durationSeconds: 3723,
       viewCount: 1500,
     },
@@ -176,15 +175,31 @@ test("a Scheduled Video is told apart from a private one by its scheduled time, 
 
   const { data } = await cli.run(["video", "list"], fake.options());
 
-  expect(data).toMatchObject([
-    { id: PRIVATE.id, privacy: "private", publishedAt: "2026-11-02T08:00:00Z", scheduledAt: null },
+  expect(data).toEqual([
+    {
+      id: PRIVATE.id,
+      title: `Video ${PRIVATE.id}`,
+      privacy: "private",
+      publishedAt: "2026-11-02T08:00:00Z",
+      durationSeconds: 253,
+      viewCount: 0,
+    },
     {
       id: SCHEDULED.id,
+      title: `Video ${SCHEDULED.id}`,
       privacy: "scheduled",
-      publishedAt: null,
       scheduledAt: "2026-12-24T18:00:00Z",
+      durationSeconds: 253,
+      viewCount: 0,
     },
   ]);
+});
+
+test("video list --help says a filtered page can hold fewer Videos than --limit while next is set", async () => {
+  const { stdout } = await cli.run(["video", "list", "--help"], {});
+
+  expect(stdout).toContain("can hold fewer than --limit Videos, or none, while next is set");
+  expect(stdout).toContain("follow next until it is gone");
 });
 
 test("with --privacy a page holds only the matching Videos of the uploads it read, and keeps the cursor", async () => {
@@ -293,7 +308,6 @@ test("video get returns the Video's full metadata, statistics and processing sta
     language: "vi",
     audioLanguage: "vi",
     privacy: "scheduled",
-    publishedAt: null,
     scheduledAt: "2026-12-24T18:00:00Z",
     madeForKids: false,
     durationSeconds: 1500,

@@ -1,4 +1,5 @@
 import type { GoogleAnswer } from "./google.ts";
+import { ALICE } from "./signed-in.ts";
 
 export const PLAYLIST_ITEMS = "https://www.googleapis.com/youtube/v3/playlistItems";
 export const VIDEOS = "https://www.googleapis.com/youtube/v3/videos";
@@ -11,7 +12,7 @@ export const uploadsList = (uploads: string = UPLOADS): GoogleAnswer => ({
     items: [
       {
         kind: "youtube#channel",
-        id: `UC${uploads.slice(2)}`,
+        id: ALICE.id,
         contentDetails: { relatedPlaylists: { likes: "", uploads } },
       },
     ],
@@ -64,7 +65,7 @@ export const videoList = (...videos: readonly VideoFixture[]): GoogleAnswer => (
       id: video.id,
       snippet: {
         publishedAt: video.publishedAt ?? "2026-11-01T08:00:00Z",
-        channelId: "UCalice000000000000000000",
+        channelId: ALICE.id,
         title: video.title ?? `Video ${video.id}`,
         description: video.description ?? "",
         ...(video.tags === undefined ? {} : { tags: video.tags }),

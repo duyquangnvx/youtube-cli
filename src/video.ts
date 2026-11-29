@@ -1,35 +1,46 @@
+import { defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-const SECONDS_PER_DAY = 86_400;
-const SECONDS_PER_HOUR = 3_600;
-const SECONDS_PER_MINUTE = 60;
+import { channels } from "./channel.ts";
+
+import {
+  Count,
+  CountString,
+  SECONDS_PER_DAY,
+  SECONDS_PER_HOUR,
+  SECONDS_PER_MINUTE,
+} from "./numbers.ts";
+import { youtube } from "./youtube.ts";
 
 const ISO_DURATION = /^P(?!$)(?:(\d+)D)?(?:T(?=\d)(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
 
-const IsoDuration = z
-  .string()
-  .regex(ISO_DURATION, "Expected an ISO 8601 duration such as PT4M13S")
-  .transform((duration) => {
-    const [, days, hours, minutes, seconds] = ISO_DURATION.exec(duration) ?? [];
-    return (
-      Number(days ?? 0) * SECONDS_PER_DAY +
-      Number(hours ?? 0) * SECONDS_PER_HOUR +
-      Number(minutes ?? 0) * SECONDS_PER_MINUTE +
-      Number(seconds ?? 0)
-    );
-  });
+const IsoDuration = z.string().transform((duration, ctx) => {
+  const match = ISO_DURATION.exec(duration);
+  if (match === null) {
+    ctx.addIssue({
+      code: "custom",
+      message: `Expected an ISO 8601 duration such as PT4M13S, got "${duration}"`,
+    });
+    return z.NEVER;
+  }
+  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = match;
+  return (
+    Number(days) * SECONDS_PER_DAY +
+    Number(hours) * SECONDS_PER_HOUR +
+    Number(minutes) * SECONDS_PER_MINUTE +
+    Number(seconds)
+  );
+});
 
-const Count = z.number().int().nonnegative();
-const CountString = z.string().regex(/^\d+$/).transform(Number);
 const Time = z.iso.datetime({ offset: true });
 
 const YoutubePrivacy = z.enum(["public", "unlisted", "private"]);
 const UploadStatus = z.enum(["uploaded", "processed", "failed", "rejected", "deleted"]);
 const ProcessingStatus = z.enum(["processing", "succeeded", "failed", "terminated"]);
 
-export const VIDEO_PARTS = "snippet,status,statistics,contentDetails,processingDetails";
+const VIDEO_PARTS = "snippet,status,statistics,contentDetails,processingDetails";
 
-export const YoutubeVideo = z.object({
+const YoutubeVideo = z.object({
   id: z.string(),
   snippet: z.object({
     publishedAt: Time,
@@ -59,9 +70,30 @@ type YoutubeVideo = z.infer<typeof YoutubeVideo>;
 
 export const VideoPrivacy = z.enum([...YoutubePrivacy.options, "scheduled"]);
 
-export const Video = z.object({
+const Published = {
+  privacy: YoutubePrivacy.describe("public, unlisted or private"),
+  publishedAt: Time.describe(
+    "YouTube's publish time: when the Video was made public, or when it was uploaded if it has never been public",
+  ),
+};
+
+const Scheduled = {
+  privacy: z
+    .literal("scheduled")
+    .describe("A Scheduled Video: private, never published, and made public at scheduledAt"),
+  scheduledAt: Time.describe("When YouTube will make the Scheduled Video public"),
+};
+
+const SummaryFields = z.object({
   id: z.string().describe("The Video id"),
   title: z.string().describe("The Video's title"),
+  durationSeconds: Count.describe(
+    "The Video's length in seconds; 0 until YouTube has processed it",
+  ),
+  viewCount: Count.describe("Views"),
+});
+
+const VideoFields = SummaryFields.extend({
   description: z.string().describe("The Video's description"),
   tags: z.array(z.string()).describe("The Video's tags"),
   categoryId: z.string().describe("YouTube's category id, such as 22 for People & Blogs"),
@@ -73,20 +105,7 @@ export const Video = z.object({
     .string()
     .nullable()
     .describe("The language spoken in the Video, as a BCP-47 code; null when unset"),
-  privacy: VideoPrivacy.describe(
-    "public, unlisted or private; scheduled for a Scheduled Video, a private Video YouTube makes public at scheduledAt",
-  ),
-  publishedAt: Time.nullable().describe(
-    "When YouTube published the Video, or uploaded it if it was never public; null for a Scheduled Video",
-  ),
-  scheduledAt: Time.nullable().describe(
-    "When YouTube will make a Scheduled Video public; null for any other Video",
-  ),
   madeForKids: z.boolean().describe("Whether the Video is made for kids"),
-  durationSeconds: Count.describe(
-    "The Video's length in seconds; 0 until YouTube has processed it",
-  ),
-  viewCount: Count.describe("Views"),
   likeCount: Count.nullable().describe("Likes; null when the Channel hides them"),
   commentCount: Count.nullable().describe("Comments; null when comments are off"),
   uploadStatus: UploadStatus.describe(
@@ -97,9 +116,38 @@ export const Video = z.object({
   ),
 });
 
+export const Video = z.discriminatedUnion("privacy", [
+  VideoFields.extend(Published),
+  VideoFields.extend(Scheduled),
+]);
+
 export type Video = z.infer<typeof Video>;
 
-export const videoOf = ({
+export const VideoSummary = z.discriminatedUnion("privacy", [
+  SummaryFields.extend(Published),
+  SummaryFields.extend(Scheduled),
+]);
+
+export type VideoSummary = z.infer<typeof VideoSummary>;
+
+type Schedule =
+  | { readonly privacy: z.infer<typeof YoutubePrivacy>; readonly publishedAt: string }
+  | { readonly privacy: "scheduled"; readonly scheduledAt: string };
+
+const scheduleOf = (video: Video): Schedule =>
+  video.privacy === "scheduled"
+    ? { privacy: video.privacy, scheduledAt: video.scheduledAt }
+    : { privacy: video.privacy, publishedAt: video.publishedAt };
+
+const summaryOf = (video: Video): VideoSummary => ({
+  id: video.id,
+  title: video.title,
+  ...scheduleOf(video),
+  durationSeconds: video.durationSeconds,
+  viewCount: video.viewCount,
+});
+
+const videoOf = ({
   id,
   snippet,
   contentDetails,
@@ -107,9 +155,7 @@ export const videoOf = ({
   statistics,
   processingDetails,
 }: YoutubeVideo): Video => {
-  const scheduledAt =
-    status.privacyStatus === "private" && status.publishAt !== undefined ? status.publishAt : null;
-  return {
+  const fields = {
     id,
     title: snippet.title,
     description: snippet.description,
@@ -117,9 +163,6 @@ export const videoOf = ({
     categoryId: snippet.categoryId,
     language: snippet.defaultLanguage ?? null,
     audioLanguage: snippet.defaultAudioLanguage ?? null,
-    privacy: scheduledAt === null ? status.privacyStatus : "scheduled",
-    publishedAt: scheduledAt === null ? snippet.publishedAt : null,
-    scheduledAt,
     madeForKids: status.madeForKids,
     durationSeconds: contentDetails.duration,
     viewCount: statistics.viewCount,
@@ -128,4 +171,83 @@ export const videoOf = ({
     uploadStatus: status.uploadStatus,
     processingStatus: processingDetails?.processingStatus ?? null,
   };
+  return status.privacyStatus === "private" && status.publishAt !== undefined
+    ? { ...fields, privacy: "scheduled", scheduledAt: status.publishAt }
+    : { ...fields, privacy: status.privacyStatus, publishedAt: snippet.publishedAt };
 };
+
+const YOUTUBE_MAX_RESULTS = 50;
+
+const YoutubePlaylistItems = z.object({
+  nextPageToken: z.string().optional(),
+  items: z.array(z.object({ contentDetails: z.object({ videoId: z.string() }) })),
+});
+
+const YoutubeVideos = z.object({ items: z.array(YoutubeVideo).default([]) });
+
+interface Page {
+  readonly limit: number;
+  readonly cursor: string | undefined;
+}
+
+interface Filter {
+  readonly privacy: z.infer<typeof VideoPrivacy> | undefined;
+}
+
+interface VideoPage {
+  readonly videos: readonly VideoSummary[];
+  readonly cursor: string | null;
+}
+
+export interface Videos {
+  readonly list: (page: Page, filter: Filter) => Promise<VideoPage>;
+  readonly find: (id: string) => Promise<Video | undefined>;
+}
+
+export const videos = defineResource({
+  uses: { youtube, channels },
+  create: (ctx): Videos => {
+    const byIds = async (ids: readonly string[]): Promise<readonly Video[]> => {
+      const { items } = await ctx.youtube.get(
+        { path: "/videos", query: { part: VIDEO_PARTS, id: ids.join(",") } },
+        YoutubeVideos,
+      );
+      return items.map(videoOf);
+    };
+    return {
+      list: async ({ limit, cursor }, { privacy }) => {
+        const playlistId = await ctx.channels.uploadsPlaylistOfMine();
+        const found: Video[] = [];
+        let read = 0;
+        let pageToken = cursor;
+        do {
+          const page = await ctx.youtube.get(
+            {
+              path: "/playlistItems",
+              query: {
+                part: "contentDetails",
+                playlistId,
+                maxResults: String(Math.min(limit - read, YOUTUBE_MAX_RESULTS)),
+                ...(pageToken === undefined ? {} : { pageToken }),
+              },
+            },
+            YoutubePlaylistItems,
+          );
+          read += page.items.length;
+          pageToken = page.nextPageToken;
+          const ids = page.items.map((item) => item.contentDetails.videoId);
+          if (ids.length === 0) break;
+          const byId = new Map((await byIds(ids)).map((video) => [video.id, video]));
+          found.push(...ids.flatMap((id) => byId.get(id) ?? []));
+        } while (pageToken !== undefined && read < limit);
+        return {
+          videos: found
+            .filter((video) => privacy === undefined || video.privacy === privacy)
+            .map(summaryOf),
+          cursor: pageToken ?? null,
+        };
+      },
+      find: async (id) => (await byIds([id]))[0],
+    };
+  },
+});

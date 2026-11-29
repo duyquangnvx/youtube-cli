@@ -6,14 +6,14 @@
 
 Every Video has a `privacy` of `public`, `unlisted`, `private` or `scheduled`.
 
-- `scheduled` is a Scheduled Video: a private Video that was never published, which YouTube makes public at `scheduledAt`. Its `publishedAt` is `null`.
-- Any other Video has `scheduledAt: null`, and `publishedAt` is when YouTube published it, or uploaded it if it was never public.
+- `scheduled` is a Scheduled Video: a private Video that was never published, which YouTube makes public at `scheduledAt`. It has no `publishedAt`.
+- Any other Video has `publishedAt` and no `scheduledAt`. `publishedAt` is YouTube's publish time: when the Video was made public, or when it was uploaded if it has never been public.
 
 Viewers see neither a `private` nor a `scheduled` Video.
 
 ## Listing
 
-`yt video list` lists every Video the Channel uploaded, newest first, private and Scheduled ones included. Each entry holds `id`, `title`, `privacy`, `publishedAt`, `scheduledAt`, `durationSeconds` and `viewCount`.
+`yt video list` lists every Video the Channel uploaded, newest first, private and Scheduled ones included. Each entry holds `id`, `title`, `privacy`, `publishedAt` or `scheduledAt`, `durationSeconds` and `viewCount`.
 
 - It pages with `--limit` (50 by default) and `--cursor`. While more Videos remain, the last stderr line is `{"next":{"command":"...","cursor":"..."}}`: run that command for the next page. On the last page there is no `next` line.
 - `--privacy public|unlisted|private|scheduled` keeps only those Videos. `--privacy private` leaves out Scheduled Videos; ask for `scheduled` to see them.
@@ -22,7 +22,7 @@ Viewers see neither a `private` nor a `scheduled` Video.
 
 ## One Video
 
-`yt video get <id>` returns the Video's `title`, `description`, `tags`, `categoryId`, `language` (of the title and description) and `audioLanguage`, `privacy`, `publishedAt`, `scheduledAt`, `madeForKids`, `durationSeconds`, `viewCount`, `likeCount`, `commentCount`, `uploadStatus` and `processingStatus`. It costs 1 unit.
+`yt video get <id>` returns the Video's `title`, `description`, `tags`, `categoryId`, `language` (of the title and description) and `audioLanguage`, `privacy`, `publishedAt` or `scheduledAt`, `madeForKids`, `durationSeconds`, `viewCount`, `likeCount`, `commentCount`, `uploadStatus` and `processingStatus`. It costs 1 unit.
 
 - `null` means YouTube reports no value: a language never set, likes the Channel hides, comments that are off, or processing YouTube does not report.
 - `durationSeconds` is 0 until YouTube has processed the upload.
