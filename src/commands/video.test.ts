@@ -382,7 +382,7 @@ test("video get on an id YouTube does not know fails YOUTUBE_NOT_FOUND", async (
   expect(error?.code).toBe("YOUTUBE_NOT_FOUND");
   expect(error?.message).toContain("vidUnknown1");
   expect(error?.details).toEqual({ id: "vidUnknown1" });
-  expect(error?.hint).toContain("yt video list");
+  expect(error?.hint).toContain("Run: yt video list");
 });
 
 test("video get on an id that is not one fails INVALID_INPUT before calling YouTube", async () => {

@@ -2,7 +2,8 @@ import { defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { Count } from "./numbers.ts";
-import { youtube, youtubeErrors } from "./youtube.ts";
+import { VideoId } from "./video.ts";
+import { youtube } from "./youtube.ts";
 
 const MIB = 1024 * 1024;
 const MAX_THUMBNAIL_BYTES = 50 * MIB;
@@ -15,7 +16,7 @@ const SIGNATURES = [
 const SIGNATURE_BYTES = Math.max(...SIGNATURES.map(({ bytes }) => bytes.length));
 
 export const Thumbnail = z.object({
-  id: z.string().describe("The Video id"),
+  id: VideoId.describe("The Video id"),
   url: z.string().describe("Where YouTube serves the largest size of the new thumbnail"),
   width: Count.describe("The largest size's width in pixels"),
   height: Count.describe("The largest size's height in pixels"),
@@ -34,13 +35,12 @@ const ThumbnailSetAnswer = z.object({ items: z.tuple([ThumbnailSizes], Thumbnail
 
 export interface Thumbnails {
   readonly check: (file: File) => Promise<File>;
-  readonly set: (videoId: string, file: File) => Promise<Thumbnail>;
+  readonly set: (videoId: VideoId, file: File) => Promise<Thumbnail>;
 }
 
 export const thumbnails = defineResource({
   uses: { youtube },
   errors: {
-    YOUTUBE_INVALID: youtubeErrors.YOUTUBE_INVALID,
     THUMBNAIL_INVALID: {
       exit: "usage",
       description:

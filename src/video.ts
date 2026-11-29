@@ -1,4 +1,4 @@
-import { defineResource } from "@duyquangnvx/agentcli";
+import { defineResource, type FailOptions } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { channels } from "./channel.ts";
@@ -47,7 +47,7 @@ const ProcessingStatus = z.enum(["processing", "succeeded", "failed", "terminate
 const VIDEO_PARTS = "snippet,status,statistics,contentDetails,processingDetails";
 
 const YoutubeVideo = z.object({
-  id: z.string(),
+  id: VideoId,
   snippet: z.object({
     publishedAt: Time,
     title: z.string(),
@@ -101,7 +101,7 @@ const Scheduled = {
 };
 
 const SummaryFields = z.object({
-  id: z.string().describe("The Video id"),
+  id: VideoId.describe("The Video id"),
   title: z.string().describe("The Video's title"),
   durationSeconds: Count.describe(
     "The Video's length in seconds; 0 until YouTube has processed it",
@@ -210,7 +210,7 @@ const YOUTUBE_MAX_RESULTS = 50;
 
 const YoutubePlaylistItems = z.object({
   nextPageToken: z.string().optional(),
-  items: z.array(z.object({ contentDetails: z.object({ videoId: z.string() }) })),
+  items: z.array(z.object({ contentDetails: z.object({ videoId: VideoId }) })),
 });
 
 const YoutubeVideos = z.object({ items: z.array(WholeVideo).default([]) });
@@ -283,12 +283,14 @@ const partsOf = (
   status: statusOf(status, edits),
 });
 
+type Lookup = FailOptions<z.ZodObject>["run"];
+
 export interface Videos {
   readonly list: (page: Page, filter: Filter) => Promise<VideoPage>;
-  readonly get: (id: string) => Promise<Video>;
+  readonly get: (id: VideoId, lookup?: Lookup) => Promise<Video>;
   readonly findMany: (ids: readonly string[]) => Promise<readonly Video[]>;
-  readonly replace: (id: string, edits: VideoEdits) => Promise<Video>;
-  readonly remove: (id: string) => Promise<void>;
+  readonly replace: (id: VideoId, edits: VideoEdits) => Promise<Video>;
+  readonly remove: (id: VideoId) => Promise<void>;
 }
 
 export const videos = defineResource({
@@ -305,12 +307,13 @@ export const videos = defineResource({
       );
       return items;
     };
-    const wholeById = async (id: string): Promise<WholeVideo> => {
+    const wholeById = async (id: VideoId, lookup?: Lookup): Promise<WholeVideo> => {
       const [video] = await wholeByIds([id]);
       if (video === undefined) {
         throw ctx.fail("YOUTUBE_NOT_FOUND", `YouTube has no Video with id ${id}.`, {
           details: { id },
-          hint: "Check the id with yt video list: the Video was deleted, or it is not this Channel's to see.",
+          hint: "Check the id: the Video was deleted, or it is not this Channel's to see.",
+          ...(lookup === undefined ? {} : { run: lookup }),
         });
       }
       return video;
@@ -350,7 +353,7 @@ export const videos = defineResource({
           cursor: pageToken ?? null,
         };
       },
-      get: async (id) => videoOf(await wholeById(id)),
+      get: async (id, lookup) => videoOf(await wholeById(id, lookup)),
       findMany: async (ids) => (ids.length === 0 ? [] : byIds(ids)),
       replace: async (id, edits) => {
         const current = await wholeById(id);
@@ -417,8 +420,8 @@ export const VideoMetadata = z.object({
 export type VideoMetadata = z.infer<typeof VideoMetadata>;
 
 interface PublishTimed {
-  readonly publishAt?: string | undefined;
-  readonly privacy?: string | undefined;
+  readonly publishAt?: VideoMetadata["publishAt"];
+  readonly privacy?: VideoMetadata["privacy"] | undefined;
 }
 
 export const publishAtStaysPrivate = ({ publishAt, privacy }: PublishTimed): boolean =>

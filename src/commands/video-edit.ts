@@ -4,6 +4,7 @@ import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { Thumbnail, thumbnails } from "../thumbnail.ts";
+import { list } from "./video.ts";
 import {
   PUBLISH_AT_STAYS_PRIVATE,
   publishAtStaysPrivate,
@@ -98,11 +99,7 @@ const editsOf = (changes: Changes): VideoEdits => ({
   schedule: changes.schedule?.to,
 });
 
-interface ScheduleFlags {
-  readonly privacy: z.infer<typeof YoutubePrivacy> | undefined;
-  readonly publishAt: string | undefined;
-  readonly unschedule: boolean;
-}
+type ScheduleFlags = Pick<z.infer<typeof UpdateInput>, "privacy" | "publishAt" | "unschedule">;
 
 type ScheduleOutcome =
   | { readonly ok: true; readonly schedule: ScheduleEdit | undefined }
@@ -208,7 +205,7 @@ const update = defineCommand({
     ctx,
   ) => {
     ctx.publishTime.check(publishAt);
-    const before = await ctx.videos.get(id);
+    const before = await ctx.videos.get(id, { command: list, input: {} });
     const outcome = newScheduleOf(before, { privacy, publishAt, unschedule });
     if (!outcome.ok && outcome.reason === "published") {
       throw ctx.fail(
@@ -243,7 +240,7 @@ const update = defineCommand({
   },
   apply: ({ id, changes }, ctx) =>
     Object.keys(changes).length === 0
-      ? ctx.videos.get(id)
+      ? ctx.videos.get(id, { command: list, input: {} })
       : ctx.videos.replace(id, editsOf(changes)),
 });
 
@@ -277,7 +274,7 @@ const remove = defineCommand({
   target: "id",
   uses: { videos },
   examples: [{ input: { id: "9t4duGG15pE" } }],
-  plan: async ({ id }, ctx) => ({ delete: await ctx.videos.get(id) }),
+  plan: async ({ id }, ctx) => ({ delete: await ctx.videos.get(id, { command: list, input: {} }) }),
   apply: async ({ delete: video }, ctx) => {
     await ctx.videos.remove(video.id);
     return video;

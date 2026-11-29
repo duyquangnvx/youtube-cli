@@ -280,7 +280,7 @@ export const insights = defineResource({
           ),
         );
         const found = await ctx.videos.findMany(ranked.map(([row]) => row.video));
-        const titles = new Map(found.map((video) => [video.id, video.title]));
+        const titles = new Map<string, string>(found.map((video) => [video.id, video.title]));
         return ranked.map(([row, figures]) => ({
           videoId: row.video,
           title: titles.get(row.video) ?? null,

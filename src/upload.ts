@@ -8,6 +8,7 @@ import {
   Time,
   UploadStatus,
   Video,
+  VideoId,
   VideoMetadata,
   YoutubePrivacy,
 } from "./video.ts";
@@ -41,7 +42,7 @@ export const UploadedVideo = z.discriminatedUnion("privacy", [
 type UploadedVideo = z.infer<typeof UploadedVideo>;
 
 const InsertedVideo = z.object({
-  id: z.string(),
+  id: VideoId,
   snippet: z.object({ title: z.string(), publishedAt: Time }),
   status: z.object({
     uploadStatus: UploadStatus,

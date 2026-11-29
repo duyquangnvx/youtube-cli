@@ -11,7 +11,7 @@ const whenOf = (video: Video | VideoSummary): string =>
     ? `scheduled for ${video.scheduledAt}`
     : `published ${video.publishedAt}`;
 
-const list = defineCommand({
+export const list = defineCommand({
   description:
     "List a Channel's Videos, newest upload first, with id, title, privacy, publish or scheduled time, duration and views.",
   input: z.object({
@@ -60,7 +60,7 @@ const get = defineCommand({
   positionals: ["id"],
   uses: { videos },
   examples: [{ input: { id: "9t4duGG15pE" } }],
-  run: ({ id }, ctx) => ctx.videos.get(id),
+  run: ({ id }, ctx) => ctx.videos.get(id, { command: list, input: {} }),
   render: (video) =>
     [
       `${video.title} (${video.id})`,
