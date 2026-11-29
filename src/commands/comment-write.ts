@@ -1,7 +1,7 @@
 import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { channels } from "../channel.ts";
+import { channels } from "../channels.ts";
 import { Comment, CommentId, comments, isByChannel, type Moderation } from "../comments.ts";
 import { commentText } from "./comment.ts";
 

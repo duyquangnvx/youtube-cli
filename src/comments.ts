@@ -1,22 +1,16 @@
 import { defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { channels } from "./channel.ts";
+import { channels } from "./channels.ts";
 import {
   cursorCodec,
   INVALID_CURSOR_HINT,
   INVALID_CURSOR_MESSAGE,
   invalidCursorError,
 } from "./cursor.ts";
-import {
-  youtube,
-  youtubeErrors,
-  type PageRequest,
-  type WalkedPage,
-  type Youtube,
-  type YoutubePage,
-} from "./youtube.ts";
-import { VideoId } from "./video.ts";
+import { youtube, youtubeErrors, type WalkedPage, type Youtube } from "./youtube.ts";
+import type { ListedPage, PageRequest } from "./page.ts";
+import { VideoId } from "./videos.ts";
 
 const PAGE_SIZE_MAX = 100;
 const THREAD_CHECKS_AT_ONCE = 5;
@@ -125,8 +119,8 @@ export type Moderation =
   | { readonly to: "rejected"; readonly banAuthor: boolean };
 
 export interface Comments {
-  readonly threads: (query: ThreadQuery, page: PageRequest) => Promise<YoutubePage<ListedComment>>;
-  readonly replies: (commentId: CommentId, page: PageRequest) => Promise<YoutubePage<Comment>>;
+  readonly threads: (query: ThreadQuery, page: PageRequest) => Promise<ListedPage<ListedComment>>;
+  readonly replies: (commentId: CommentId, page: PageRequest) => Promise<ListedPage<Comment>>;
   readonly find: (id: CommentId) => Promise<Comment>;
   readonly reply: (parentId: CommentId, text: string) => Promise<Comment>;
   readonly moderate: (id: CommentId, moderation: Moderation) => Promise<void>;

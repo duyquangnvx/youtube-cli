@@ -9,6 +9,7 @@ import {
   invalidCursorError,
 } from "./cursor.ts";
 import { ANALYTICS_API, DATA_API, jsonOf, refusalOf, UPLOAD_API, type Refusal } from "./google.ts";
+import type { ListedPage, PageRequest } from "./page.ts";
 import { quotaResetAfter } from "./quota-reset.ts";
 
 const UNAUTHORIZED = 401;
@@ -150,16 +151,6 @@ interface YoutubeRequest {
   readonly query: Readonly<Record<string, string>>;
 }
 
-export interface PageRequest {
-  readonly limit: number;
-  readonly cursor: string | undefined;
-}
-
-export interface YoutubePage<T> {
-  readonly items: T[];
-  readonly cursor: string | undefined;
-}
-
 interface PageWalk {
   readonly pageSize: number;
   readonly scope: string;
@@ -271,7 +262,7 @@ export interface Youtube {
     item: z.ZodType<T>,
     page: PageRequest,
     walk: PageWalk,
-  ) => Promise<YoutubePage<T>>;
+  ) => Promise<ListedPage<T>>;
   readonly pages: PageWalker;
   readonly post: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
   readonly put: <T>(request: YoutubeRequest, body: JsonObject, schema: z.ZodType<T>) => Promise<T>;
@@ -424,7 +415,7 @@ export const youtube = defineResource({
       item: z.ZodType<T>,
       { limit, cursor }: PageRequest,
       walk: PageWalk,
-    ): Promise<YoutubePage<T>> => {
+    ): Promise<ListedPage<T>> => {
       const items: T[] = [];
       for await (const page of pages(request, item, cursor, walk)) {
         const taken = page.items.slice(0, limit - items.length);

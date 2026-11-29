@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { Thumbnail, thumbnails } from "../thumbnail.ts";
+import { Thumbnail, thumbnails } from "../thumbnails.ts";
 import { list } from "./video.ts";
 import {
   PUBLISH_AT_STAYS_PRIVATE,
@@ -18,7 +18,7 @@ import {
   VideoMetadata,
   videos,
   YoutubePrivacy,
-} from "../video.ts";
+} from "../videos.ts";
 
 const VideoIdInput = VideoId.describe("The Video id, from yt video list");
 

@@ -2,7 +2,7 @@ import { defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { Count } from "./numbers.ts";
-import { VideoId } from "./video.ts";
+import { VideoId } from "./videos.ts";
 import { youtube } from "./youtube.ts";
 
 const MIB = 1024 * 1024;

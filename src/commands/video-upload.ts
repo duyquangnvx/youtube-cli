@@ -4,7 +4,7 @@ import { z } from "zod";
 import { auth } from "../auth.ts";
 import { PlaylistId, PlaylistItem, playlists, type CountedPlaylist } from "../playlists.ts";
 import { shellLine } from "../shell-line.ts";
-import { Thumbnail, thumbnails } from "../thumbnail.ts";
+import { Thumbnail, thumbnails } from "../thumbnails.ts";
 import { upload, UploadedVideo } from "../upload.ts";
 import {
   PUBLISH_AT_STAYS_PRIVATE,
@@ -12,7 +12,7 @@ import {
   publishTime,
   VideoMetadata,
   type VideoId,
-} from "../video.ts";
+} from "../videos.ts";
 
 const Input = z
   .object({

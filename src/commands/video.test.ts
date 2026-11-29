@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { cli } from "../cli.ts";
 import { channelList, googleError, type GoogleAnswer } from "../testing/google.ts";
 import { queryOf } from "../testing/requests.ts";
-import { ALICE, signedIn } from "../testing/signed-in.ts";
+import { ALICE, BOB, signedIn } from "../testing/signed-in.ts";
 import {
   PLAYLIST_ITEMS,
   playlistItemsPage,
@@ -76,62 +76,119 @@ const numbered = (count: number, from = 1): VideoFixture[] =>
     id: `vid${String(from + index).padStart(8, "0")}`,
   }));
 
-test("video list pages through the uploads with agentcli's Cursor, resuming at YouTube's page token", async () => {
+const pageCallsOf = (fake: { readonly requests: readonly { readonly url: URL }[] }) =>
+  fake.requests
+    .filter((request) => request.url.pathname.endsWith("/playlistItems"))
+    .map((request) => queryOf(request.url));
+
+const videoIdsAsked = (fake: { readonly requests: readonly { readonly url: URL }[] }) =>
+  fake.requests
+    .filter((request) => request.url.pathname.endsWith("/videos"))
+    .map((request) => queryOf(request.url).id);
+
+test("video list hands back a Cursor while uploads remain, and --cursor resumes after the last Video shown", async () => {
   const first: VideoFixture = { id: "vid00000001" };
   const second: VideoFixture = { id: "vid00000002" };
   const third: VideoFixture = { id: "vid00000003" };
   const fake = await withUploads({
     calls: 2,
-    playlistItems: [playlistItemsPage([first, second], "TOKEN-2"), playlistItemsPage([third])],
+    playlistItems: [
+      playlistItemsPage([first, second, third]),
+      playlistItemsPage([first, second, third]),
+    ],
     videos: [videoList(first, second), videoList(third)],
   });
 
   const page1 = await cli.run(["video", "list", "--limit", "2"], fake.options());
+  const cursor = page1.next?.cursor ?? "";
   const page2 = await cli.run(
-    ["video", "list", "--limit", "2", "--cursor", page1.next?.cursor ?? ""],
+    ["video", "list", "--limit", "2", "--cursor", cursor],
     fake.options(),
   );
 
   expect(page1.exitCode).toBe(0);
   expect(page1.data).toMatchObject([{ id: first.id }, { id: second.id }]);
-  expect(page1.next).toEqual({
-    command: "yt video list --limit 2 --cursor TOKEN-2",
-    cursor: "TOKEN-2",
-  });
+  expect(page1.next?.command).toBe(`yt video list --limit 2 --cursor ${cursor}`);
   expect(page2.exitCode).toBe(0);
   expect(page2.data).toMatchObject([{ id: third.id }]);
   expect(page2.next).toBeUndefined();
-  const pageCalls = fake.requests.filter((request) =>
-    request.url.pathname.endsWith("/playlistItems"),
-  );
-  expect(pageCalls.map((request) => queryOf(request.url))).toEqual([
-    { part: "contentDetails", playlistId: UPLOADS, maxResults: "2" },
-    { part: "contentDetails", playlistId: UPLOADS, maxResults: "2", pageToken: "TOKEN-2" },
+  expect(pageCallsOf(fake)).toEqual([
+    { part: "contentDetails", playlistId: UPLOADS, maxResults: "50" },
+    { part: "contentDetails", playlistId: UPLOADS, maxResults: "50" },
   ]);
+  expect(videoIdsAsked(fake)).toEqual([`${first.id},${second.id}`, third.id]);
 });
 
-test("a --limit above YouTube's 50 a page reads several of YouTube's pages in one call", async () => {
-  const fifty = numbered(50);
-  const ten = numbered(10, 51);
+test("a --limit above YouTube's 50 a page reads several of YouTube's pages in one call, and --cursor resumes inside the last one", async () => {
   const fake = await withUploads({
-    playlistItems: [playlistItemsPage(fifty, "TOKEN-51"), playlistItemsPage(ten, "TOKEN-61")],
-    videos: [videoList(...fifty), videoList(...ten)],
+    calls: 2,
+    playlistItems: [
+      playlistItemsPage(numbered(50), "TOKEN-51"),
+      playlistItemsPage(numbered(20, 51), "TOKEN-71"),
+      playlistItemsPage(numbered(20, 51), "TOKEN-71"),
+    ],
+    videos: [
+      videoList(...numbered(50)),
+      videoList(...numbered(10, 51)),
+      videoList(...numbered(3, 61)),
+    ],
   });
 
-  const { exitCode, data, next } = await cli.run(
-    ["video", "list", "--limit", "60"],
+  const first = await cli.run(["video", "list", "--limit", "60"], fake.options());
+  const second = await cli.run(
+    ["video", "list", "--limit", "3", "--cursor", first.next?.cursor ?? ""],
     fake.options(),
   );
 
-  expect(exitCode).toBe(0);
-  expect(data).toHaveLength(60);
-  expect(next?.cursor).toBe("TOKEN-61");
-  const pageCalls = fake.requests.filter((request) =>
-    request.url.pathname.endsWith("/playlistItems"),
+  expect(first.exitCode).toBe(0);
+  expect(first.data).toHaveLength(60);
+  expect(second.data).toMatchObject(numbered(3, 61).map(({ id }) => ({ id })));
+  expect(pageCallsOf(fake).map(({ maxResults, pageToken }) => [maxResults, pageToken])).toEqual([
+    ["50", undefined],
+    ["50", "TOKEN-51"],
+    ["50", "TOKEN-51"],
+  ]);
+  expect(videoIdsAsked(fake).map((ids) => ids?.split(",").length)).toEqual([50, 10, 3]);
+});
+
+test.each(["nope", "TOKEN-2", Buffer.from('{"pageToken":"TOKEN-2"}').toString("base64url")])(
+  "video list --cursor %s, not one yt handed out, fails INVALID_CURSOR without reading uploads",
+  async (cursor) => {
+    const fake = await withUploads({ playlistItems: [], videos: [] });
+
+    const { exitCode, error } = await cli.run(
+      ["video", "list", "--cursor", cursor],
+      fake.options(),
+    );
+
+    expect(exitCode).toBe(2);
+    expect(error?.code).toBe("INVALID_CURSOR");
+    expect(pageCallsOf(fake)).toEqual([]);
+  },
+);
+
+test("video list --cursor handed out for another Channel fails INVALID_CURSOR without reading uploads", async () => {
+  const fake = await signedIn(cli, [ALICE, BOB], {
+    channels: [uploadsList(), uploadsList("UUbob00000000000000000000")],
+    routes: {
+      [`GET ${PLAYLIST_ITEMS}`]: [playlistItemsPage(numbered(2))],
+      [`GET ${VIDEOS}`]: [videoList(...numbered(1))],
+    },
+  });
+  const first = await cli.run(
+    ["video", "list", "--account", ALICE.handle, "--limit", "1"],
+    fake.options(),
   );
-  expect(pageCalls.map((request) => queryOf(request.url).maxResults)).toEqual(["50", "10"]);
-  const videoCalls = fake.requests.filter((request) => request.url.pathname.endsWith("/videos"));
-  expect(videoCalls.map((request) => queryOf(request.url).id?.split(",").length)).toEqual([50, 10]);
+
+  const { exitCode, error } = await cli.run(
+    ["video", "list", "--account", BOB.handle, "--cursor", first.next?.cursor ?? ""],
+    fake.options(),
+  );
+
+  expect(first.next?.cursor).toBeDefined();
+  expect(exitCode).toBe(2);
+  expect(error?.code).toBe("INVALID_CURSOR");
+  expect(pageCallsOf(fake)).toHaveLength(1);
 });
 
 const UNLISTED: VideoFixture = { id: "vidUnlisted", privacy: "unlisted" };
@@ -200,19 +257,38 @@ test("video list --help says a filtered page can hold fewer Videos than --limit 
   expect(stdout).toContain("follow next until it is gone");
 });
 
-test("with --privacy a page holds only the matching Videos of the uploads it read, and keeps the cursor", async () => {
+test("with --privacy a page holds only the matching Videos of the uploads it read, and its cursor resumes after them", async () => {
   const fake = await withUploads({
-    playlistItems: [playlistItemsPage([PUBLIC, SCHEDULED], "TOKEN-3")],
-    videos: [videoList(PUBLIC, SCHEDULED)],
+    calls: 2,
+    playlistItems: [
+      playlistItemsPage([PUBLIC, SCHEDULED], "TOKEN-3"),
+      playlistItemsPage([UNLISTED]),
+    ],
+    videos: [videoList(PUBLIC, SCHEDULED), videoList(UNLISTED)],
   });
 
-  const { data, next } = await cli.run(
+  const first = await cli.run(
     ["video", "list", "--privacy", "unlisted", "--limit", "2"],
     fake.options(),
   );
+  const second = await cli.run(
+    [
+      "video",
+      "list",
+      "--privacy",
+      "unlisted",
+      "--limit",
+      "2",
+      "--cursor",
+      first.next?.cursor ?? "",
+    ],
+    fake.options(),
+  );
 
-  expect(data).toEqual([]);
-  expect(next?.cursor).toBe("TOKEN-3");
+  expect(first.data).toEqual([]);
+  expect(first.next?.cursor).toBeDefined();
+  expect(second.data).toMatchObject([{ id: UNLISTED.id }]);
+  expect(pageCallsOf(fake).at(-1)?.pageToken).toBe("TOKEN-3");
 });
 
 test("an upload YouTube no longer returns from videos.list is left out of the list", async () => {
@@ -227,16 +303,19 @@ test("an upload YouTube no longer returns from videos.list is left out of the li
   expect(data).toMatchObject([{ id: PUBLIC.id }]);
 });
 
-test("a cursor YouTube rejects fails YOUTUBE_INVALID_VALUE", async () => {
+test("a cursor whose page YouTube no longer knows fails YOUTUBE_INVALID_VALUE", async () => {
   const fake = await withUploads({
+    calls: 2,
     playlistItems: [
+      playlistItemsPage(numbered(50), "TOKEN-51"),
       googleError({ httpCode: 400, reason: "invalidPageToken", message: "Bad page token." }),
     ],
-    videos: [],
+    videos: [videoList(...numbered(50))],
   });
+  const first = await cli.run(["video", "list", "--limit", "50"], fake.options());
 
   const { exitCode, error } = await cli.run(
-    ["video", "list", "--cursor", "not-a-token"],
+    ["video", "list", "--cursor", first.next?.cursor ?? ""],
     fake.options(),
   );
 

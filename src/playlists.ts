@@ -1,10 +1,11 @@
 import { CliError, defineResource, type ErrorCodes } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
-import { channels } from "./channel.ts";
+import { channels } from "./channels.ts";
 import { Count } from "./numbers.ts";
-import { VideoId } from "./video.ts";
-import { youtube, type PageRequest, type YoutubePage } from "./youtube.ts";
+import { VideoId } from "./videos.ts";
+import type { ListedPage, PageRequest } from "./page.ts";
+import { youtube } from "./youtube.ts";
 
 export const Privacy = z.enum(["public", "unlisted", "private"]);
 
@@ -130,9 +131,9 @@ const playlistErrors = {
 } satisfies ErrorCodes;
 
 export interface Playlists {
-  readonly list: (page: PageRequest) => Promise<YoutubePage<CountedPlaylist>>;
+  readonly list: (page: PageRequest) => Promise<ListedPage<CountedPlaylist>>;
   readonly find: (id: PlaylistId) => Promise<CountedPlaylist>;
-  readonly items: (id: PlaylistId, page: PageRequest) => Promise<YoutubePage<PlaylistItem>>;
+  readonly items: (id: PlaylistId, page: PageRequest) => Promise<ListedPage<PlaylistItem>>;
   readonly create: (fields: PlaylistFields) => Promise<Playlist>;
   readonly replace: (id: PlaylistId, edits: PlaylistEdits) => Promise<Playlist>;
   readonly remove: (id: PlaylistId) => Promise<void>;

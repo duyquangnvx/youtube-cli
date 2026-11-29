@@ -2,7 +2,7 @@ import { CliError, defineResource } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { Count } from "./numbers.ts";
-import { videos } from "./video.ts";
+import { videos } from "./videos.ts";
 import { youtube } from "./youtube.ts";
 
 const MY_CHANNEL = "channel==MINE";

@@ -10,7 +10,7 @@ import {
   playlists,
   Privacy,
 } from "../playlists.ts";
-import { pageOut } from "./page-out.ts";
+import { pageOut } from "../page.ts";
 
 const PAGE_LIMIT = 50;
 const EXAMPLE_ID = "PLxxxxxxxxxxx";
