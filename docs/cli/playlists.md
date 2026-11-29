@@ -8,7 +8,7 @@ A Playlist is an ordered list of Videos on a Channel. Each position in it is a P
 
 `yt playlist get <id>` lists a Playlist's Playlist items in order. Each has its own `id` (the Playlist item, not the Video), `playlistId`, `position` counting from 0, `videoId` and the Video's `title`.
 
-Both are List Commands: they return up to `--limit` entries (50 by default), and while more remain the last stderr line is `{"next":{"command":"...","cursor":"..."}}`. Run `next.command` as it is for the next page. A `--cursor` YouTube does not know fails `YOUTUBE_INVALID_VALUE` with `details.reason` `invalidPageToken`.
+Both are List Commands: they return up to `--limit` entries (50 by default), and while more remain the last stderr line is `{"next":{"command":"...","cursor":"..."}}`. Run `next.command` as it is for the next page, with any `--limit`. A cursor is `yt`'s own and works only for the command and Channel it came from, and for `playlist get` the same Playlist; any other fails `INVALID_CURSOR` (exit 2). A cursor whose page YouTube has since dropped fails `YOUTUBE_INVALID_VALUE` with `details.reason` `invalidPageToken`.
 
 ## Create, change and delete
 

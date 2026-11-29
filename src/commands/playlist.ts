@@ -1,4 +1,4 @@
-import { defineCommand, type ListContext, type Page } from "@duyquangnvx/agentcli";
+import { defineCommand } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import {
@@ -10,15 +10,10 @@ import {
   playlists,
   Privacy,
 } from "../playlists.ts";
-import type { YoutubePage } from "../youtube.ts";
+import { pageOut } from "./page-out.ts";
 
 const PAGE_LIMIT = 50;
 const EXAMPLE_ID = "PLxxxxxxxxxxx";
-
-const pageOut = <T>(
-  ctx: Pick<ListContext, "page">,
-  { items, cursor }: YoutubePage<T>,
-): T[] | Page<T[]> => (cursor === undefined ? items : ctx.page(items, cursor));
 
 const PlaylistIdFlag = PlaylistId.describe("The Playlist id, PL…, from yt playlist list");
 

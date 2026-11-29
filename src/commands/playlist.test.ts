@@ -9,9 +9,10 @@ import {
   playlistItemList,
   playlistList,
   PLAYLISTS,
+  type PlaylistFixture,
 } from "../testing/playlists.ts";
 import { bodyOf, queryOf, routeOf } from "../testing/requests.ts";
-import { ALICE, signedIn } from "../testing/signed-in.ts";
+import { ALICE, BOB, signedIn } from "../testing/signed-in.ts";
 
 const BOOK = {
   id: "PLbook",
@@ -56,12 +57,15 @@ test("playlist list shows each Playlist's id, title, description, privacy and it
   });
 });
 
-test("playlist list hands back a Cursor while YouTube has more, and --cursor resumes from it", async () => {
+const playlistsFrom = (first: number, count: number): PlaylistFixture[] =>
+  Array.from({ length: count }, (_, index) => ({ id: `PL${first + index}` }));
+
+test("playlist list hands back a Cursor while YouTube has more, and --cursor resumes after the last Playlist shown", async () => {
   const fake = await signedIn(cli, [ALICE], {
     routes: {
       [`GET ${PLAYLISTS}`]: [
-        playlistList([{ id: "PL1" }, { id: "PL2" }], { nextPageToken: "CAIQAA" }),
-        playlistList([{ id: "PL3" }]),
+        playlistList(playlistsFrom(0, 50), { nextPageToken: "CDIQAA" }),
+        playlistList(playlistsFrom(0, 50), { nextPageToken: "CDIQAA" }),
       ],
     },
   });
@@ -69,61 +73,105 @@ test("playlist list hands back a Cursor while YouTube has more, and --cursor res
   const first = await cli.run(["playlist", "list", "--limit", "2"], fake.options());
 
   expect(first.exitCode).toBe(0);
-  expect(first.data).toMatchObject([{ id: "PL1" }, { id: "PL2" }]);
-  expect(first.next).toEqual({
-    command: "yt playlist list --limit 2 --cursor CAIQAA",
-    cursor: "CAIQAA",
-  });
-  expect(queryOf(fake.requests.at(-1)?.url)).toMatchObject({ maxResults: "2" });
+  expect(first.data).toMatchObject([{ id: "PL0" }, { id: "PL1" }]);
+  const cursor = first.next?.cursor ?? "";
+  expect(first.next?.command).toBe(`yt playlist list --limit 2 --cursor ${cursor}`);
+  expect(queryOf(fake.requests.at(-1)?.url)).toMatchObject({ maxResults: "50" });
 
   const second = await cli.run(
-    ["playlist", "list", "--limit", "2", "--cursor", "CAIQAA"],
+    ["playlist", "list", "--limit", "2", "--cursor", cursor],
     fake.options(),
   );
 
   expect(second.exitCode).toBe(0);
-  expect(second.data).toMatchObject([{ id: "PL3" }]);
-  expect(second.next).toBeUndefined();
-  expect(queryOf(fake.requests.at(-1)?.url)).toMatchObject({ pageToken: "CAIQAA" });
+  expect(second.data).toMatchObject([{ id: "PL2" }, { id: "PL3" }]);
+  expect(queryOf(fake.requests.at(-1)?.url)).not.toHaveProperty("pageToken");
 });
 
-test("playlist list --limit above YouTube's page size of 50 reads several pages", async () => {
-  const fifty = Array.from({ length: 50 }, (_, index) => ({ id: `PL${index}` }));
+test("playlist list --limit above YouTube's page size of 50 reads several pages, and a smaller --limit resumes after the last one shown", async () => {
   const fake = await signedIn(cli, [ALICE], {
     routes: {
       [`GET ${PLAYLISTS}`]: [
-        playlistList(fifty, { nextPageToken: "CDIQAA" }),
-        playlistList([{ id: "PL50" }, { id: "PL51" }], { nextPageToken: "CDQQAA" }),
+        playlistList(playlistsFrom(0, 50), { nextPageToken: "CDIQAA" }),
+        playlistList(playlistsFrom(50, 50), { nextPageToken: "CGQQAA" }),
+        playlistList(playlistsFrom(50, 50), { nextPageToken: "CGQQAA" }),
       ],
     },
   });
   const sent = fake.requests.length;
 
-  const { exitCode, data, next } = await cli.run(
-    ["playlist", "list", "--limit", "52"],
+  const first = await cli.run(["playlist", "list", "--limit", "52"], fake.options());
+
+  expect(first.exitCode).toBe(0);
+  expect(first.data).toHaveLength(52);
+  expect(first.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: "PL51" })]));
+
+  const second = await cli.run(
+    ["playlist", "list", "--limit", "1", "--cursor", first.next?.cursor ?? ""],
     fake.options(),
   );
 
-  expect(exitCode).toBe(0);
-  expect(data).toHaveLength(52);
-  expect(next?.cursor).toBe("CDQQAA");
+  expect(second.data).toMatchObject([{ id: "PL52" }]);
   expect(fake.requests.slice(sent).map(({ url }) => queryOf(url))).toEqual([
     expect.objectContaining({ maxResults: "50" }),
-    expect.objectContaining({ maxResults: "2", pageToken: "CDIQAA" }),
+    expect.objectContaining({ maxResults: "50", pageToken: "CDIQAA" }),
+    expect.objectContaining({ maxResults: "50", pageToken: "CDIQAA" }),
   ]);
 });
 
-test("a --cursor YouTube does not know fails YOUTUBE_INVALID_VALUE", async () => {
+test.each(["nope", "CDIQAA", Buffer.from('{"pageToken":"CDIQAA"}').toString("base64url")])(
+  "playlist list --cursor %s, not one yt handed out, fails INVALID_CURSOR without a request",
+  async (cursor) => {
+    const fake = await signedIn(cli, [ALICE]);
+    const sent = fake.requests.length;
+
+    const { exitCode, error } = await cli.run(
+      ["playlist", "list", "--cursor", cursor],
+      fake.options(),
+    );
+
+    expect(exitCode).toBe(2);
+    expect(error?.code).toBe("INVALID_CURSOR");
+    expect(fake.requests.slice(sent).map(routeOf)).not.toContain(`GET ${PLAYLISTS}`);
+  },
+);
+
+test("playlist list --cursor handed out for another Channel fails INVALID_CURSOR without reading Playlists", async () => {
+  const fake = await signedIn(cli, [ALICE, BOB], {
+    routes: {
+      [`GET ${PLAYLISTS}`]: [playlistList(playlistsFrom(0, 50), { nextPageToken: "CDIQAA" })],
+    },
+  });
+  const first = await cli.run(
+    ["playlist", "list", "--account", ALICE.handle, "--limit", "1"],
+    fake.options(),
+  );
+  const sent = fake.requests.length;
+
+  const { exitCode, error } = await cli.run(
+    ["playlist", "list", "--account", BOB.handle, "--cursor", first.next?.cursor ?? ""],
+    fake.options(),
+  );
+
+  expect(first.next?.cursor).toBeDefined();
+  expect(exitCode).toBe(2);
+  expect(error?.code).toBe("INVALID_CURSOR");
+  expect(fake.requests.slice(sent).map(routeOf)).not.toContain(`GET ${PLAYLISTS}`);
+});
+
+test("a cursor whose page YouTube no longer knows fails YOUTUBE_INVALID_VALUE", async () => {
   const fake = await signedIn(cli, [ALICE], {
     routes: {
       [`GET ${PLAYLISTS}`]: [
+        playlistList(playlistsFrom(0, 50), { nextPageToken: "CDIQAA" }),
         googleError({ httpCode: 400, reason: "invalidPageToken", message: "Bad token." }),
       ],
     },
   });
+  const first = await cli.run(["playlist", "list", "--limit", "50"], fake.options());
 
   const { exitCode, error } = await cli.run(
-    ["playlist", "list", "--cursor", "nope"],
+    ["playlist", "list", "--cursor", first.next?.cursor ?? ""],
     fake.options(),
   );
 
@@ -171,27 +219,45 @@ test("playlist get pages its Playlist items with a Cursor", async () => {
   const fake = await signedIn(cli, [ALICE], {
     routes: {
       [`GET ${PLAYLISTS}`]: [playlistList([BOOK]), playlistList([BOOK])],
-      [`GET ${PLAYLIST_ITEMS}`]: [
-        playlistItemList(CHAPTERS.slice(0, 2), { nextPageToken: "CAIQAA" }),
-        playlistItemList(CHAPTERS.slice(2)),
-      ],
+      [`GET ${PLAYLIST_ITEMS}`]: [playlistItemList(CHAPTERS), playlistItemList(CHAPTERS)],
     },
   });
 
   const first = await cli.run(["playlist", "get", "PLbook", "--limit", "2"], fake.options());
+  const cursor = first.next?.cursor ?? "";
   const second = await cli.run(
-    ["playlist", "get", "PLbook", "--limit", "2", "--cursor", "CAIQAA"],
+    ["playlist", "get", "PLbook", "--limit", "2", "--cursor", cursor],
     fake.options(),
   );
 
   expect(first.data).toMatchObject([{ position: 0 }, { position: 1 }]);
-  expect(first.next?.command).toBe("yt playlist get PLbook --limit 2 --cursor CAIQAA");
+  expect(first.next?.command).toBe(`yt playlist get PLbook --limit 2 --cursor ${cursor}`);
   expect(second.data).toMatchObject([{ position: 2 }]);
   expect(second.next).toBeUndefined();
-  expect(queryOf(fake.requests.at(-1)?.url)).toMatchObject({
+  expect(queryOf(fake.requests.at(-1)?.url)).toEqual({
+    part: "snippet",
     playlistId: "PLbook",
-    pageToken: "CAIQAA",
+    maxResults: "50",
   });
+});
+
+test("playlist get --cursor handed out for another Playlist fails INVALID_CURSOR", async () => {
+  const other = { ...BOOK, id: "PLother" };
+  const fake = await signedIn(cli, [ALICE], {
+    routes: {
+      [`GET ${PLAYLISTS}`]: [playlistList([other]), playlistList([BOOK])],
+      [`GET ${PLAYLIST_ITEMS}`]: [playlistItemList(CHAPTERS)],
+    },
+  });
+  const first = await cli.run(["playlist", "get", "PLother", "--limit", "2"], fake.options());
+
+  const { exitCode, error } = await cli.run(
+    ["playlist", "get", "PLbook", "--cursor", first.next?.cursor ?? ""],
+    fake.options(),
+  );
+
+  expect(exitCode).toBe(2);
+  expect(error?.code).toBe("INVALID_CURSOR");
 });
 
 test.each([
