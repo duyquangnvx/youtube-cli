@@ -1,4 +1,4 @@
-import { defineCommand } from "@duyquangnvx/agentcli";
+import { defineCommand, type ErrorCodes } from "@duyquangnvx/agentcli";
 import { z } from "zod";
 
 import { CHANNEL_PICKER_HINT } from "../google.ts";
@@ -34,6 +34,13 @@ const Channel = z.object({
   viewCount: Count.describe("Total views of the Channel's Videos"),
 });
 
+export const channelErrors = {
+  CHANNEL_NOT_FOUND: {
+    exit: "notFound",
+    description: "YouTube knows no Channel for this sign-in; the hint is the login that picks one.",
+  },
+} satisfies ErrorCodes;
+
 const counted = (count: number, noun: string): string => `${count.toLocaleString("en-US")} ${noun}`;
 
 const get = defineCommand({
@@ -41,13 +48,7 @@ const get = defineCommand({
   input: z.object({}),
   output: Channel,
   uses: { youtube },
-  errors: {
-    CHANNEL_NOT_FOUND: {
-      exit: "notFound",
-      description:
-        "YouTube knows no Channel for this sign-in; the hint is the login that picks one.",
-    },
-  },
+  errors: channelErrors,
   run: async (_input, ctx) => {
     const {
       items: [channel],

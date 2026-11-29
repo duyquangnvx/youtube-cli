@@ -12,6 +12,7 @@ import {
   type ChannelFixture,
   type Google,
   type GoogleAnswer,
+  type GoogleAnswers,
 } from "./google.ts";
 
 export const ALICE = { id: "UCalice000000000000000000", handle: "@alice" } as const;
@@ -20,6 +21,7 @@ export const BOB = { id: "UCbob00000000000000000000", handle: "@bob" } as const;
 interface LaterAnswers {
   readonly channels?: readonly GoogleAnswer[];
   readonly tokens?: readonly GoogleAnswer[];
+  readonly routes?: GoogleAnswers;
 }
 
 export interface SignedIn extends Google {
@@ -37,6 +39,7 @@ export const signedIn = async (
     refreshToken: `1//r${index + 1}`,
   }));
   const google = await startGoogle({
+    ...later.routes,
     [`POST ${TOKEN}`]: [...issued.map(tokenAnswer), ...(later.tokens ?? [])],
     [`GET ${CHANNELS}`]: [
       ...channels.map((channel) => channelList(channel)),

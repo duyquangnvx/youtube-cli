@@ -137,7 +137,7 @@ export interface Google {
   readonly dispose: () => Promise<void>;
 }
 
-type GoogleAnswers = Readonly<Record<string, readonly GoogleAnswer[]>>;
+export type GoogleAnswers = Readonly<Record<string, readonly GoogleAnswer[]>>;
 
 export const startGoogle = async (answers: GoogleAnswers = {}): Promise<Google> => {
   const configHome = await mkdtemp(join(tmpdir(), "yt-test-"));
