@@ -36,6 +36,16 @@ Do not run the upload again, as it would upload a second copy: fix what `code` s
 
 `YOUTUBE_FORBIDDEN` on the thumbnail step usually means the Channel is not verified, as YouTube sets custom thumbnails only on a verified Channel: tell the user to verify it at <https://www.youtube.com/verify>. Until then the Video keeps the thumbnail YouTube picks. The other codes are in [editing-videos.md](editing-videos.md#when-it-fails), [playlists.md](playlists.md) and [README.md](README.md#when-youtube-refuses-a-call).
 
+## Uploading an audiobook's chapters
+
+`yt` knows nothing of books: an audiobook is one Playlist with one Video per chapter, uploaded one `video upload` call at a time.
+
+1. Find the book's Playlist with `yt playlist list --account <channel>`, or create it with `yt playlist create --title <book> --account <channel>` once the user agrees. A Playlist made moments ago may fail `PLAYLIST_NOT_FOUND` for a few seconds.
+2. For each chapter, write its metadata to a JSON file, such as `{"title":"Book: Chapter 2","description":"...","tags":["audiobook"],"language":"vi","madeForKids":false,"publishAt":"2026-12-01T19:00:00+07:00"}`. Ask the user for `madeForKids` and the release times; spread `publishAt` as they say, each in the future.
+3. Run every chapter's call with `--dry-run`, `yt video upload <file> --input @<chapter>.json --playlist <playlist> --account <channel> --dry-run`, show the user the whole batch, and wait for their approval.
+4. Upload the chapters in order, one call at a time, each as its dry run named it. `--playlist` adds each Video at the Playlist's end, so chapters uploaded in order land in order. Stop at the first failure and act on its code below: on `UPLOAD_UNFINISHED` run its `finish` calls, on `UPLOAD_UNCONFIRMED` look for the chapter in `yt video list` before uploading it again, and on `UPLOAD_LIMIT_REACHED` or `QUOTA_EXCEEDED` tell the user which chapters are left and when they can go.
+5. Check the order with `yt playlist get <playlist>` a little after the last upload, and put a chapter in place with `yt playlist item move <item> --position <n>` ([playlists.md](playlists.md#add-move-and-remove-playlist-items)).
+
 ## When it fails
 
 | Code                                 | Exit | What to do                                                                                                                                                                                                                                                                                                                                                     |
