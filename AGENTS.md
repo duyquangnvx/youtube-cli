@@ -16,7 +16,7 @@ Greenfield with no deployments or users: change code directly. Breaking changes 
 
 ## Docs for yt's callers
 
-`yt` ships to npm as `@duyquangnvx/youtube-cli` with its skill in `skills/yt/` and the agent docs it points to in `docs/cli/`. When a change alters what a caller sees, update `docs/cli/` and the skill, and add a line under `## Unreleased` in `CHANGELOG.md`.
+`yt` ships to npm as `@duyquangnvx/youtube-cli` with its skill in `skills/yt/` and the agent docs it points to in `docs/cli/`. When a change alters what a caller sees, update `docs/cli/` and the skill, and add a Changeset as [Release](#release) says.
 
 ## Coding standards
 
@@ -45,17 +45,10 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 - `pnpm test`: runs the Vitest suite, where commands run in-process through `cli.run` against the fake Google in `src/testing/google.ts`.
 - Live runs against real Google cover only each command's main path, to save the 10,000 units of daily quota; error paths are proven against the fake Google. Write and destructive commands run live only on the test Channel `@yt-cli-test` (`UCIpMqdDWfTjZ93sa7T2lqCQ`); read commands may run live on any Channel.
 
-<!-- BEGIN:@duyquangnvx/release -->
-
 ## Release
 
-This repo releases with `@duyquangnvx/release`. Each release rewrites this section, so edit outside its markers only.
+`yt` releases from CI with Changesets through [duyquangnvx/workflows](https://github.com/duyquangnvx/workflows#readme), whose Conventions say what a Changeset holds and how a release, a Maintenance release and a Prerelease run.
 
-- Log each change a user of the package would notice under `## Unreleased` in `CHANGELOG.md`, in the format its opening paragraph states. A refactor or a test-only change gets no entry.
-- A release that changes a skill on a Skill Hub names the skill's update line in its `CHANGELOG.md` section, under `### Upgrade from` where the format has one.
-- To release, bump `version` in `package.json`, run `pnpm release`, and follow what it prints. A rerun finishes a run that stopped; `--dry-run` changes nothing.
-- Only the user can approve a Device Approval on a Skill Hub, or release to npmjs.org (it needs their own terminal): hand them the link and code the run prints, or ask them to run it.
-- A fix for an older Line releases from `release/<line>`, which must bump `@duyquangnvx/release` first.
-- Setup, options, lockstep, maintenance releases, registries and Skill Hubs: the installed [README.md](node_modules/@duyquangnvx/release/README.md). After bumping `@duyquangnvx/release`, its [CHANGELOG.md](node_modules/@duyquangnvx/release/CHANGELOG.md) says what `scripts/release.ts` must change.
-
-<!-- END:@duyquangnvx/release -->
+- Each change a user of the package would notice comes with a Changeset, a file `.changeset/<name>.md` naming `"@duyquangnvx/youtube-cli"` with `minor` for an addition or a change and `patch` for a fix; its text is the CHANGELOG entry, in the style of `CHANGELOG.md`. A refactor or a test-only change gets none.
+- Releases are tagged `vX.Y.Z`, as Changesets tags a single-package repo.
+- Merging to `main` keeps a Version PR open; merging that PR publishes to npmjs.org once the user approves the `release` Environment. Never merge it or approve it yourself.
