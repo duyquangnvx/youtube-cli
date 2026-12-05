@@ -2,8 +2,17 @@ name: check
 
 on:
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
+  check-package:
+    uses: duyquangnvx/workflows/.github/workflows/check-package.yml@v1
+    with:
+      cli: true
+
   check:
     runs-on: ubuntu-latest
     steps:

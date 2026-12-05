@@ -1,10 +1,8 @@
 # Changelog
 
-What changed in each release of `@duyquangnvx/youtube-cli`, newest first. Each change lands under `## Unreleased` as it merges, grouped under `### Added`, `### Changed`, `### Fixed` or `### Removed`. A breaking change starts with `**Breaking:**` and says what callers must change. A release turns `## Unreleased` into `## vX.Y.Z (YYYY-MM-DD)`.
+What changed in each release of `@duyquangnvx/youtube-cli`, newest first. Changesets writes each section on release from the Changesets merged since the last one, under `### Major Changes`, `### Minor Changes` and `### Patch Changes`. A breaking change is written as the [workflows Conventions](https://github.com/duyquangnvx/workflows#conventions) say. Sections up to 0.1.1 were written by hand, under `### Added`, `### Changed`, `### Fixed` and `### Removed`.
 
-## Unreleased
-
-## v0.1.1 (2026-11-29)
+## 0.1.1 (2026-11-29)
 
 ### Changed
 
@@ -15,7 +13,7 @@ What changed in each release of `@duyquangnvx/youtube-cli`, newest first. Each c
 - A Command Line value that starts with `=` is quoted, so zsh no longer expands it.
 - `docs/cli/sign-in.md` no longer says every sign-in expires 7 days after login: Google applies that expiry only to an OAuth client in Testing.
 
-## v0.1.0 (2026-11-29)
+## 0.1.0 (2026-11-29)
 
 ### Added
 
